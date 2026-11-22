@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Button Assistant</string>
+    <string name="accessibility_service_label">Button Assistant Key Helper</string>
+    <string name="accessibility_service_description">Used exclusively to lock the screen, show the power menu, and adjust volume on devices with worn or broken physical buttons. Button Assistant never collects, stores, or transmits any personal data.</string>
+    
+    <string name="notification_channel_name">Button Controls</string>
+    <string name="notification_channel_desc">Persistent quick access controls for Volume and Power buttons</string>
+    <string name="notification_title">Button Assistant Active</string>
+    <string name="notification_text">Quick controls for Volume and Power</string>
+
+    <string name="action_vol_down">Vol -</string>
+    <string name="action_vol_up">Vol +</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_lock">Lock</string>
+    <string name="action_power">Power Menu</string>
+
+    <string name="tile_lock_label">Lock Screen</string>
+    <string name="tile_power_label">Power Menu</string>
+    <string name="tile_volume_label">Volume Panel</string>
+</resources>
