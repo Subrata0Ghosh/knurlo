@@ -175,7 +175,7 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
               ),
               Switch(
                 value: _extraDimEnabled,
-                activeColor: AppTheme.accentPrimary,
+                activeThumbColor: AppTheme.accentPrimary,
                 onChanged: _toggleExtraDim,
               ),
             ],

@@ -532,7 +532,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
               ),
               Switch(
                 value: _isPlayingAmbient,
-                activeColor: AppTheme.accentSuccess,
+                activeThumbColor: AppTheme.accentSuccess,
                 onChanged: (val) {
                   setState(() => _isPlayingAmbient = val);
                 },
