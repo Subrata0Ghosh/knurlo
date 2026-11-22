@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
 /// Bridge to communicate with Android native AccessibilityService,
-/// AudioManager, and FloatingOverlayService.
+/// AudioManager, UsageStatsManager, CameraManager, and FloatingOverlayService.
 class NativeBridge {
   static const MethodChannel _channel = MethodChannel('com.minimal.buttonassistant/channel');
 
@@ -16,6 +16,7 @@ class NativeBridge {
         'accessibility': false,
         'overlay': false,
         'notification': false,
+        'usageStats': false,
         'batteryOptimization': false,
         'serviceRunning': false,
       };
@@ -40,6 +41,13 @@ class NativeBridge {
   static Future<void> openNotificationSettings() async {
     try {
       await _channel.invokeMethod('openNotificationSettings');
+    } catch (_) {}
+  }
+
+  /// Open Android Usage Access settings for screen time & focus tracking
+  static Future<void> openUsageSettings() async {
+    try {
+      await _channel.invokeMethod('openUsageSettings');
     } catch (_) {}
   }
 
@@ -159,5 +167,73 @@ class NativeBridge {
         'hapticFeedback': hapticFeedback,
       });
     } catch (_) {}
+  }
+
+  // --- Regain Digital Wellbeing & Screen Time ---
+  /// Retrieve top apps used today with foreground minutes
+  static Future<List<Map<String, dynamic>>> getTodayUsageStats() async {
+    try {
+      final List<dynamic>? list = await _channel.invokeMethod('getTodayUsageStats');
+      if (list == null) return [];
+      return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Retrieve today's device unlock count
+  static Future<int> getDeviceUnlockCount() async {
+    try {
+      final int? count = await _channel.invokeMethod('getDeviceUnlockCount');
+      return count ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  // --- Modern Essential Utilities ---
+  /// Toggle Flashlight / Torch
+  static Future<bool> toggleTorch([bool? enable]) async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('toggleTorch', {'enable': enable});
+      return (res?['isOn'] as bool?) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Keep Screen Awake / Always On (Caffeine Mode for Studying & Reading)
+  static Future<void> setKeepScreenOn(bool keepOn) async {
+    try {
+      await _channel.invokeMethod('setKeepScreenOn', {'keepOn': keepOn});
+    } catch (_) {}
+  }
+
+  /// Get current Ringer Mode (0=Silent, 1=Vibrate, 2=Normal)
+  static Future<int> getRingerMode() async {
+    try {
+      final int? mode = await _channel.invokeMethod('getRingerMode');
+      return mode ?? 2;
+    } catch (_) {
+      return 2;
+    }
+  }
+
+  /// Set Ringer Mode (0=Silent, 1=Vibrate, 2=Normal)
+  static Future<void> setRingerMode(int mode) async {
+    try {
+      await _channel.invokeMethod('setRingerMode', {'mode': mode});
+    } catch (_) {}
+  }
+
+  /// Retrieve Battery Info (level, isCharging, temperature)
+  static Future<Map<String, dynamic>> getBatteryInfo() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getBatteryInfo');
+      if (res == null) return {'level': 100, 'isCharging': false, 'temperature': 25.0};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {'level': 100, 'isCharging': false, 'temperature': 25.0};
+    }
   }
 }

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
+import 'focus_timer_screen.dart';
 import 'help_fullscreen_guide.dart';
+import 'screen_time_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,10 +17,13 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final AppSettings _settings = AppSettings();
 
+  int _selectedTabIndex = 0;
+
   Map<String, bool> _permissions = {
     'accessibility': false,
     'overlay': false,
     'notification': false,
+    'usageStats': false,
     'batteryOptimization': false,
     'serviceRunning': false,
   };
@@ -26,9 +31,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _currentVolume = 7;
   int _maxVolume = 15;
   bool _isMuted = false;
+  bool _isTorchOn = false;
+  bool _isScreenKeptAwake = false;
+  int _ringerMode = 2; // 0=Silent, 1=Vibrate, 2=Normal
+  Map<String, dynamic> _batteryInfo = {'level': 100, 'isCharging': false, 'temperature': 25.0};
   bool _isLoading = true;
 
-  Timer? _volumePollTimer;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
@@ -41,22 +50,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _volumePollTimer?.cancel();
+    _refreshTimer?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _refreshPermissions();
-      _refreshVolumeInfo();
+      _refreshAllData();
     }
   }
 
   Future<void> _initializeData() async {
     await _settings.load();
-    await _refreshPermissions();
-    await _refreshVolumeInfo();
+    await _refreshAllData();
     if (mounted) {
       setState(() {
         _isLoading = false;
@@ -65,31 +72,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _startPeriodicRefresh() {
-    _volumePollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
       if (mounted) {
-        _refreshVolumeInfo();
-        _refreshPermissions();
+        _refreshAllData();
       }
     });
   }
 
-  Future<void> _refreshPermissions() async {
+  Future<void> _refreshAllData() async {
     final perms = await NativeBridge.checkPermissions();
+    final vol = await NativeBridge.getVolumeInfo();
+    final ringer = await NativeBridge.getRingerMode();
+    final battery = await NativeBridge.getBatteryInfo();
+
     if (mounted) {
       setState(() {
         _permissions = perms;
         _settings.overlayEnabled = perms['serviceRunning'] ?? false;
-      });
-    }
-  }
-
-  Future<void> _refreshVolumeInfo() async {
-    final vol = await NativeBridge.getVolumeInfo();
-    if (mounted) {
-      setState(() {
         _currentVolume = vol['current'] as int? ?? _currentVolume;
         _maxVolume = vol['max'] as int? ?? _maxVolume;
         _isMuted = vol['isMuted'] as bool? ?? _isMuted;
+        _ringerMode = ringer;
+        _batteryInfo = battery;
       });
     }
   }
@@ -109,7 +113,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     await NativeBridge.setOverlayServiceEnabled(value);
     await _settings.saveAndSync();
-    await _refreshPermissions();
+    await _refreshAllData();
   }
 
   void _showOverlayPermissionDialog() {
@@ -177,6 +181,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
 
     return Scaffold(
+      body: IndexedStack(
+        index: _selectedTabIndex,
+        children: [
+          _buildControlsTab(),
+          const FocusTimerScreen(),
+          const ScreenTimeScreen(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedTabIndex,
+        backgroundColor: AppTheme.surface,
+        indicatorColor: AppTheme.primaryVolume.withValues(alpha: 0.2),
+        onDestinationSelected: (idx) {
+          setState(() {
+            _selectedTabIndex = idx;
+          });
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.touch_app_outlined),
+            selectedIcon: Icon(Icons.touch_app_rounded, color: AppTheme.primaryVolume),
+            label: 'Controls',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.timer_outlined),
+            selectedIcon: Icon(Icons.timer_rounded, color: AppTheme.accentSuccess),
+            label: 'Regain Focus',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.donut_large_outlined),
+            selectedIcon: Icon(Icons.donut_large_rounded, color: AppTheme.primaryVolume),
+            label: 'Screen Time',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildControlsTab() {
+    return Scaffold(
       appBar: AppBar(
         title: const Row(
           children: [
@@ -199,14 +243,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: () async {
-          await _refreshPermissions();
-          await _refreshVolumeInfo();
-        },
+        onRefresh: _refreshAllData,
         child: ListView(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           children: [
             _buildServiceMasterCard(),
+            const SizedBox(height: 18),
+            _buildQuickUtilitiesToolbar(),
             const SizedBox(height: 18),
             _buildVirtualButtonsTestPad(),
             const SizedBox(height: 18),
@@ -216,6 +259,193 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             const SizedBox(height: 18),
             _buildCustomizationSection(),
             const SizedBox(height: 30),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickUtilitiesToolbar() {
+    final batteryPct = _batteryInfo['level'] as int? ?? 100;
+    final isCharging = _batteryInfo['isCharging'] as bool? ?? false;
+    final batteryTemp = _batteryInfo['temperature'] as double? ?? 25.0;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.build_circle_rounded, color: AppTheme.primaryVolume, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'Essential Android Tools',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Icon(
+                    isCharging ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded,
+                    color: isCharging ? AppTheme.accentSuccess : AppTheme.primaryVolume,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '$batteryPct% • ${batteryTemp.toStringAsFixed(1)}°C',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Utility buttons row: Flashlight, Caffeine (Keep Awake), Ringer Mode
+          Row(
+            children: [
+              // Flashlight / Torch
+              Expanded(
+                child: _buildToolToggleCard(
+                  icon: _isTorchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
+                  label: 'Flashlight',
+                  isActive: _isTorchOn,
+                  activeColor: const Color(0xFFFACC15), // Amber yellow
+                  onTap: () async {
+                    final newState = await NativeBridge.toggleTorch(!_isTorchOn);
+                    setState(() {
+                      _isTorchOn = newState;
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              // Caffeine / Screen Always On
+              Expanded(
+                child: _buildToolToggleCard(
+                  icon: _isScreenKeptAwake ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
+                  label: 'Keep Awake',
+                  isActive: _isScreenKeptAwake,
+                  activeColor: AppTheme.accentSuccess,
+                  onTap: () async {
+                    final next = !_isScreenKeptAwake;
+                    await NativeBridge.setKeepScreenOn(next);
+                    setState(() {
+                      _isScreenKeptAwake = next;
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Audio Profiles: Normal, Vibrate, Silent
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceElevated.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _buildRingerChip('Normal', Icons.notifications_active_rounded, 2),
+                _buildRingerChip('Vibrate', Icons.vibration_rounded, 1),
+                _buildRingerChip('Silent', Icons.notifications_off_rounded, 0),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolToggleCard({
+    required IconData icon,
+    required String label,
+    required bool isActive,
+    required Color activeColor,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+        decoration: BoxDecoration(
+          color: isActive ? activeColor.withValues(alpha: 0.15) : AppTheme.surfaceElevated.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: isActive ? activeColor : AppTheme.border,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: isActive ? activeColor : AppTheme.textSecondary, size: 20),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: isActive ? activeColor : AppTheme.textPrimary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRingerChip(String label, IconData icon, int mode) {
+    final isSelected = _ringerMode == mode;
+    return GestureDetector(
+      onTap: () async {
+        await NativeBridge.setRingerMode(mode);
+        setState(() {
+          _ringerMode = mode;
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: isSelected ? AppTheme.primaryVolume.withValues(alpha: 0.2) : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: isSelected ? Border.all(color: AppTheme.primaryVolume, width: 1.2) : null,
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: isSelected ? AppTheme.primaryVolume : AppTheme.textSecondary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: isSelected ? AppTheme.primaryVolume : AppTheme.textSecondary,
+              ),
+            ),
           ],
         ),
       ),
@@ -517,7 +747,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         label: 'Vol -',
                         onTap: () async {
                           await NativeBridge.volumeDown();
-                          await _refreshVolumeInfo();
+                          await _refreshAllData();
                         },
                       ),
                     ),
@@ -528,7 +758,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         label: 'Vol +',
                         onTap: () async {
                           await NativeBridge.volumeUp();
-                          await _refreshVolumeInfo();
+                          await _refreshAllData();
                         },
                       ),
                     ),
@@ -540,7 +770,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         color: _isMuted ? AppTheme.accentSuccess : AppTheme.accentWarning,
                         onTap: () async {
                           await NativeBridge.volumeMute();
-                          await _refreshVolumeInfo();
+                          await _refreshAllData();
                         },
                       ),
                     ),
@@ -617,6 +847,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final a11y = _permissions['accessibility'] ?? false;
     final overlay = _permissions['overlay'] ?? false;
     final notif = _permissions['notification'] ?? false;
+    final usage = _permissions['usageStats'] ?? false;
     final battery = _permissions['batteryOptimization'] ?? false;
 
     return Container(
@@ -645,7 +876,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Android restricts hardware button emulation for security. Enable these to unlock full functionality:',
+            'Android restricts hardware button emulation & usage tracking for security. Enable these to unlock full functionality:',
             style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
           ),
           const SizedBox(height: 14),
@@ -671,6 +902,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             subtitle: 'Persistent buttons in notification drawer for quick access in fullscreen.',
             isGranted: notif,
             onTap: NativeBridge.openNotificationSettings,
+          ),
+          const Divider(color: AppTheme.border, height: 20),
+
+          _buildPermissionItem(
+            title: 'Usage Access (Regain Screen Time)',
+            subtitle: 'Calculates app usage, screen time, and phone unlocks to break addiction.',
+            isGranted: usage,
+            onTap: NativeBridge.openUsageSettings,
           ),
           const Divider(color: AppTheme.border, height: 20),
 

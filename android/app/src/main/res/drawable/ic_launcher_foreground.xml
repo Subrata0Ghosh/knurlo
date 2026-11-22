@@ -5,43 +5,46 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     
-    <!-- Central Pill Container -->
+    <!-- Regain Hourglass Contour (Glass Chamber) -->
     <path
-        android:fillColor="#1E293B"
-        android:strokeColor="#475569"
-        android:strokeWidth="1.5"
-        android:pathData="M43,26 h22 a11,11 0 0,1 11,11 v34 a11,11 0 0,1 -11,11 h-22 a11,11 0 0,1 -11,-11 v-34 a11,11 0 0,1 11,-11 z" />
+        android:fillColor="#221E293B"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:pathData="M34,26 L74,26 L58,54 L74,82 L34,82 L50,54 Z" />
 
-    <!-- TOP: Power Button (Red Neon) -->
-    <!-- Power Circle Arc -->
+    <!-- Upper Chamber: Glowing Power Key (Rose) -->
     <path
         android:strokeColor="#F43F5E"
-        android:strokeWidth="2.5"
+        android:strokeWidth="2.4"
         android:strokeLineCap="round"
         android:fillColor="#00000000"
-        android:pathData="M49.2,38.8 A7.5,7.5 0 1,0 58.8,38.8" />
-    <!-- Power Vertical Stem -->
+        android:pathData="M49.2,39.5 A6.8,6.8 0 1,0 58.8,39.5" />
     <path
         android:strokeColor="#F43F5E"
-        android:strokeWidth="2.5"
+        android:strokeWidth="2.4"
         android:strokeLineCap="round"
-        android:pathData="M54,34.5 v7.5" />
+        android:pathData="M54,35 v7" />
 
-    <!-- CENTER: Subtle Separator Dot -->
+    <!-- Center Sparkle / Flow Particle -->
     <path
-        android:fillColor="#94A3B8"
-        android:pathData="M54,54 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+        android:fillColor="#10B981"
+        android:pathData="M54,54 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
 
-    <!-- BOTTOM: Volume Speaker + Waves (Cyan Neon) -->
-    <!-- Speaker Body -->
-    <path
-        android:fillColor="#38BDF8"
-        android:pathData="M47.5,67.5 h3.5 l4.5,4 v-13 l-4.5,4 h-3.5 z" />
-    <!-- Sound Waves -->
+    <!-- Lower Chamber: Equalizer Waveforms (Cyan & Emerald) -->
     <path
         android:strokeColor="#38BDF8"
-        android:strokeWidth="2"
+        android:strokeWidth="2.2"
         android:strokeLineCap="round"
-        android:fillColor="#00000000"
-        android:pathData="M59.5,63.5 a5.5,5.5 0 0,1 0,9" />
+        android:pathData="M47,69 v-6" />
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,72 v-12" />
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:pathData="M61,70 v-8" />
 </vector>
