@@ -4,47 +4,57 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    
-    <!-- Regain Hourglass Contour (Glass Chamber) -->
-    <path
-        android:fillColor="#221E293B"
-        android:strokeColor="#38BDF8"
-        android:strokeWidth="1.8"
-        android:strokeLineJoin="round"
-        android:pathData="M34,26 L74,26 L58,54 L74,82 L34,82 L50,54 Z" />
 
-    <!-- Upper Chamber: Glowing Power Key (Rose) -->
+    <!-- Outer Concentric Power Ring -->
     <path
-        android:strokeColor="#F43F5E"
-        android:strokeWidth="2.4"
+        android:strokeColor="#332EFC8F"
+        android:strokeWidth="3.2"
+        android:fillColor="#00000000"
+        android:pathData="M31.5,41 A26,26 0 1,0 76.5,41" />
+    <path
+        android:strokeColor="#FF2EFC8F"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:fillColor="#00000000"
-        android:pathData="M49.2,39.5 A6.8,6.8 0 1,0 58.8,39.5" />
-    <path
-        android:strokeColor="#F43F5E"
-        android:strokeWidth="2.4"
-        android:strokeLineCap="round"
-        android:pathData="M54,35 v7" />
+        android:pathData="M54,23 v9" />
 
-    <!-- Center Sparkle / Flow Particle -->
+    <!-- Regain Hourglass Glow & Solid Body -->
+    <!-- Top bulb -->
     <path
-        android:fillColor="#10B981"
-        android:pathData="M54,54 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+        android:fillColor="#E62EFC8F"
+        android:pathData="M38,34 L70,34 L57,51 L51,51 Z" />
+    
+    <!-- Bottom bulb -->
+    <path
+        android:fillColor="#F000E676"
+        android:pathData="M51,57 L57,57 L70,74 L38,74 Z" />
 
-    <!-- Lower Chamber: Equalizer Waveforms (Cyan & Emerald) -->
+    <!-- Glass Rim Caps -->
     <path
-        android:strokeColor="#38BDF8"
-        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
-        android:pathData="M47,69 v-6" />
+        android:pathData="M36,33 L72,33" />
     <path
-        android:strokeColor="#10B981"
-        android:strokeWidth="2.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.8"
         android:strokeLineCap="round"
-        android:pathData="M54,72 v-12" />
+        android:pathData="M36,75 L72,75" />
+
+    <!-- Center Flow Stream & Particle -->
     <path
-        android:strokeColor="#38BDF8"
-        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
         android:strokeLineCap="round"
-        android:pathData="M61,70 v-8" />
+        android:pathData="M54,50 L54,65" />
+    
+    <!-- Bottom Sand Mound -->
+    <path
+        android:fillColor="#EEFFFFFF"
+        android:pathData="M44,74 Q54,66 64,74 Z" />
+
+    <!-- Glass Reflection Highlights -->
+    <path
+        android:fillColor="#33FFFFFF"
+        android:pathData="M41,36 L46,36 L52,48 L49,48 Z" />
 </vector>

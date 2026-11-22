@@ -236,4 +236,77 @@ class NativeBridge {
       return {'level': 100, 'isCharging': false, 'temperature': 25.0};
     }
   }
+
+  /// Get comprehensive hardware & system diagnostics (RAM, Storage, Refresh Rate, Specs, Uptime)
+  static Future<Map<String, dynamic>> getSystemDiagnostics() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getSystemDiagnostics');
+      if (res == null) return {};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Get independent volume levels for Media, Ring, Alarm, and Notification
+  static Future<Map<String, dynamic>> getMultiStreamVolumes() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getMultiStreamVolumes');
+      if (res == null) return {};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Set volume for a specific stream ('media', 'ring', 'alarm', 'notification')
+  static Future<bool> setSpecificStreamVolume(String stream, int volume) async {
+    try {
+      await _channel.invokeMethod('setSpecificStreamVolume', {'stream': stream, 'volume': volume});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Toggle or update Extra Dim (Night Eye Comfort Filter) overlay
+  static Future<bool> setExtraDim({required bool enable, double opacity = 0.35}) async {
+    try {
+      await _channel.invokeMethod('setExtraDim', {'enable': enable, 'opacity': opacity});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Get Extra Dim settings
+  static Future<Map<String, dynamic>> getExtraDimSettings() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getExtraDimSettings');
+      if (res == null) return {'enabled': false, 'opacity': 0.35};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {'enabled': false, 'opacity': 0.35};
+    }
+  }
+
+  /// Set Shake Gesture action ('none', 'torch', 'lock')
+  static Future<bool> setShakeAction(String action) async {
+    try {
+      await _channel.invokeMethod('setShakeAction', {'action': action});
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Get current Shake Gesture action
+  static Future<String> getShakeAction() async {
+    try {
+      final String? res = await _channel.invokeMethod('getShakeAction');
+      return res ?? 'none';
+    } catch (_) {
+      return 'none';
+    }
+  }
 }

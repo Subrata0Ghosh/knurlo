@@ -5,6 +5,7 @@ import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import 'focus_timer_screen.dart';
 import 'help_fullscreen_guide.dart';
+import 'power_tools_screen.dart';
 import 'screen_time_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -187,6 +188,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _buildControlsTab(),
           const FocusTimerScreen(),
           const ScreenTimeScreen(),
+          const PowerToolsScreen(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -213,6 +215,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             icon: Icon(Icons.donut_large_outlined),
             selectedIcon: Icon(Icons.donut_large_rounded, color: AppTheme.primaryVolume),
             label: 'Screen Time',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.build_outlined),
+            selectedIcon: Icon(Icons.build_rounded, color: AppTheme.accentWarning),
+            label: 'Tools & Diag',
           ),
         ],
       ),

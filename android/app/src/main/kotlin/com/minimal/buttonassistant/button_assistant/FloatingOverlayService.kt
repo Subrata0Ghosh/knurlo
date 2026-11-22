@@ -50,9 +50,15 @@ class FloatingOverlayService : Service() {
         const val KEY_IS_ON_RIGHT = "is_on_right"
         const val KEY_DOUBLE_TAP_LOCK = "double_tap_lock"
         const val KEY_SWIPE_VOLUME = "swipe_volume"
+        const val KEY_EXTRA_DIM_ENABLED = "extra_dim_enabled"
+        const val KEY_EXTRA_DIM_OPACITY = "extra_dim_opacity"
 
         @Volatile
         var isServiceRunning = false
+            private set
+
+        @Volatile
+        var instance: FloatingOverlayService? = null
             private set
 
         fun startService(context: Context) {
@@ -87,6 +93,7 @@ class FloatingOverlayService : Service() {
 
     private var floatingPillView: View? = null
     private var actionPanelOverlayView: View? = null
+    private var dimOverlayView: View? = null
 
     private lateinit var pillParams: WindowManager.LayoutParams
     private val handler = Handler(Looper.getMainLooper())
@@ -104,6 +111,7 @@ class FloatingOverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         isServiceRunning = true
+        instance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -114,6 +122,7 @@ class FloatingOverlayService : Service() {
         startForeground(QuickNotificationManager.NOTIFICATION_ID, notification)
 
         initFloatingPill()
+        updateDimOverlay()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -121,6 +130,7 @@ class FloatingOverlayService : Service() {
         if (floatingPillView == null && Settings.canDrawOverlays(this)) {
             initFloatingPill()
         }
+        updateDimOverlay()
         return START_STICKY
     }
 
@@ -731,8 +741,61 @@ class FloatingOverlayService : Service() {
         ).toInt()
     }
 
+    fun updateDimOverlay() {
+        val enabled = prefs.getBoolean(KEY_EXTRA_DIM_ENABLED, false)
+        val opacity = prefs.getFloat(KEY_EXTRA_DIM_OPACITY, 0.35f)
+        if (enabled && Settings.canDrawOverlays(this)) {
+            val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+
+            if (dimOverlayView == null) {
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    layoutType,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    alpha = opacity.coerceIn(0.05f, 0.75f)
+                }
+                val view = View(this).apply {
+                    setBackgroundColor(Color.BLACK)
+                }
+                try {
+                    windowManager.addView(view, params)
+                    dimOverlayView = view
+                } catch (_: Exception) {}
+            } else {
+                val params = dimOverlayView?.layoutParams as? WindowManager.LayoutParams
+                if (params != null) {
+                    params.alpha = opacity.coerceIn(0.05f, 0.75f)
+                    try {
+                        windowManager.updateViewLayout(dimOverlayView, params)
+                    } catch (_: Exception) {}
+                }
+            }
+        } else {
+            dimOverlayView?.let {
+                try {
+                    windowManager.removeView(it)
+                } catch (_: Exception) {}
+                dimOverlayView = null
+            }
+        }
+    }
+
     override fun onDestroy() {
         isServiceRunning = false
+        if (instance == this) {
+            instance = null
+        }
         handler.removeCallbacksAndMessages(null)
         collapseActionPanel()
         floatingPillView?.let {
@@ -740,6 +803,12 @@ class FloatingOverlayService : Service() {
                 windowManager.removeView(it)
             } catch (_: Exception) {}
             floatingPillView = null
+        }
+        dimOverlayView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {}
+            dimOverlayView = null
         }
         super.onDestroy()
     }

@@ -1,5 +1,6 @@
 package com.minimal.buttonassistant.button_assistant
 
+import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -7,13 +8,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
+import android.os.StatFs
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.WindowManager
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -25,6 +34,37 @@ class MainActivity : FlutterActivity() {
 
     private val CHANNEL = "com.minimal.buttonassistant/channel"
     private var isTorchEnabled = false
+    private var sensorManager: SensorManager? = null
+    private var accelerometer: Sensor? = null
+    private var shakeAction: String = "none" // "none", "torch", "lock"
+    private var lastShakeTime: Long = 0
+    private var shakeCount: Int = 0
+
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            if (event == null || shakeAction == "none") return
+            val x = event.values[0]
+            val y = event.values[1]
+            val z = event.values[2]
+            val gForce = Math.sqrt((x * x + y * y + z * z).toDouble()) / SensorManager.GRAVITY_EARTH
+            if (gForce > 2.2) {
+                val now = System.currentTimeMillis()
+                if (now - lastShakeTime < 700) {
+                    shakeCount++
+                    if (shakeCount >= 2) {
+                        shakeCount = 0
+                        lastShakeTime = 0
+                        handleShakeTriggered()
+                    }
+                } else {
+                    shakeCount = 1
+                    lastShakeTime = now
+                }
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -32,6 +72,11 @@ class MainActivity : FlutterActivity() {
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val prefs = getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
+
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        shakeAction = prefs.getString("shake_action", "none") ?: "none"
+        updateSensorRegistration()
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
@@ -375,6 +420,74 @@ class MainActivity : FlutterActivity() {
                     )
                 }
 
+                "getMultiStreamVolumes" -> {
+                    val streams = mapOf(
+                        "media" to AudioManager.STREAM_MUSIC,
+                        "ring" to AudioManager.STREAM_RING,
+                        "alarm" to AudioManager.STREAM_ALARM,
+                        "notification" to AudioManager.STREAM_NOTIFICATION
+                    )
+                    val map = mutableMapOf<String, Map<String, Any>>()
+                    for ((key, stream) in streams) {
+                        val cur = audioManager.getStreamVolume(stream)
+                        val max = audioManager.getStreamMaxVolume(stream)
+                        val isMuted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            audioManager.isStreamMute(stream)
+                        } else {
+                            cur == 0
+                        }
+                        map[key] = mapOf("current" to cur, "max" to max, "isMuted" to isMuted)
+                    }
+                    result.success(map)
+                }
+
+                "setSpecificStreamVolume" -> {
+                    val streamKey = call.argument<String>("stream") ?: "media"
+                    val volume = call.argument<Int>("volume") ?: 0
+                    val streamType = when (streamKey) {
+                        "ring" -> AudioManager.STREAM_RING
+                        "alarm" -> AudioManager.STREAM_ALARM
+                        "notification" -> AudioManager.STREAM_NOTIFICATION
+                        else -> AudioManager.STREAM_MUSIC
+                    }
+                    audioManager.setStreamVolume(streamType, volume, AudioManager.FLAG_SHOW_UI)
+                    result.success(true)
+                }
+
+                "getSystemDiagnostics" -> {
+                    val diagnostics = getSystemDiagnostics()
+                    result.success(diagnostics)
+                }
+
+                "setExtraDim" -> {
+                    val enable = call.argument<Boolean>("enable") ?: false
+                    val opacity = (call.argument<Double>("opacity") ?: 0.35).toFloat()
+                    prefs.edit()
+                        .putBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, enable)
+                        .putFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, opacity)
+                        .apply()
+                    FloatingOverlayService.instance?.updateDimOverlay()
+                    result.success(true)
+                }
+
+                "getExtraDimSettings" -> {
+                    val enabled = prefs.getBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, false)
+                    val opacity = prefs.getFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, 0.35f).toDouble()
+                    result.success(mapOf("enabled" to enabled, "opacity" to opacity))
+                }
+
+                "setShakeAction" -> {
+                    val action = call.argument<String>("action") ?: "none"
+                    shakeAction = action
+                    prefs.edit().putString("shake_action", action).apply()
+                    updateSensorRegistration()
+                    result.success(true)
+                }
+
+                "getShakeAction" -> {
+                    result.success(shakeAction)
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -475,5 +588,93 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             0
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateSensorRegistration()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(sensorListener)
+    }
+
+    private fun updateSensorRegistration() {
+        sensorManager?.unregisterListener(sensorListener)
+        if (shakeAction != "none" && accelerometer != null) {
+            sensorManager?.registerListener(
+                sensorListener,
+                accelerometer,
+                SensorManager.SENSOR_DELAY_UI
+            )
+        }
+    }
+
+    private fun handleShakeTriggered() {
+        runOnUiThread {
+            NotificationActionReceiver.triggerHapticFeedback(this)
+            if (shakeAction == "torch") {
+                val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                try {
+                    val cameraId = cameraManager.cameraIdList.firstOrNull()
+                    if (cameraId != null) {
+                        isTorchEnabled = !isTorchEnabled
+                        cameraManager.setTorchMode(cameraId, isTorchEnabled)
+                    }
+                } catch (_: Exception) {}
+            } else if (shakeAction == "lock") {
+                ButtonAccessibilityService.instance?.lockScreen()
+            }
+        }
+    }
+
+    private fun getSystemDiagnostics(): Map<String, Any> {
+        val actManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        actManager.getMemoryInfo(memInfo)
+        val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt()
+        val availRamMb = (memInfo.availMem / (1024 * 1024)).toInt()
+        val usedRamMb = totalRamMb - availRamMb
+        val ramPercent = if (totalRamMb > 0) (usedRamMb * 100 / totalRamMb) else 0
+
+        val statFs = StatFs(Environment.getDataDirectory().path)
+        val totalStorageGb = ((statFs.blockCountLong * statFs.blockSizeLong) / (1024.0 * 1024.0 * 1024.0))
+        val freeStorageGb = ((statFs.availableBlocksLong * statFs.blockSizeLong) / (1024.0 * 1024.0 * 1024.0))
+        val usedStorageGb = totalStorageGb - freeStorageGb
+        val storagePercent = if (totalStorageGb > 0) ((usedStorageGb * 100) / totalStorageGb).toInt() else 0
+
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val displayMetrics = resources.displayMetrics
+        val refreshRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.mode?.refreshRate?.toInt() ?: 60
+        } else {
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.refreshRate.toInt()
+        }
+
+        val uptimeMs = SystemClock.elapsedRealtime()
+        val uptimeHours = (uptimeMs / (1000 * 60 * 60)).toInt()
+        val uptimeMins = ((uptimeMs / (1000 * 60)) % 60).toInt()
+
+        return mapOf(
+            "ramTotalMb" to totalRamMb,
+            "ramAvailMb" to availRamMb,
+            "ramUsedMb" to usedRamMb,
+            "ramPercent" to ramPercent,
+            "storageTotalGb" to String.format("%.1f", totalStorageGb),
+            "storageFreeGb" to String.format("%.1f", freeStorageGb),
+            "storageUsedGb" to String.format("%.1f", usedStorageGb),
+            "storagePercent" to storagePercent,
+            "refreshRate" to refreshRate,
+            "screenWidth" to displayMetrics.widthPixels,
+            "screenHeight" to displayMetrics.heightPixels,
+            "densityDpi" to displayMetrics.densityDpi,
+            "model" to Build.MODEL,
+            "brand" to Build.BRAND.replaceFirstChar { it.uppercase() },
+            "androidVersion" to Build.VERSION.RELEASE,
+            "sdkInt" to Build.VERSION.SDK_INT,
+            "uptime" to "${uptimeHours}h ${uptimeMins}m"
+        )
     }
 }

@@ -13,10 +13,15 @@ class AppTheme {
   static const Color primaryVolumeGlow = Color(0x3338BDF8);
   static const Color accentSuccess = Color(0xFF10B981); // Emerald
   static const Color accentWarning = Color(0xFFF59E0B); // Amber
+  static const Color accentPrimary = primaryVolume;
+  static const Color cardBackground = surface;
+  static const Color divider = border;
+  static const Color accentDanger = primaryPower;
 
   static const Color textPrimary = Color(0xFFF8FAFC);
   static const Color textSecondary = Color(0xFF94A3B8);
   static const Color textTertiary = Color(0xFF64748B);
+  static const Color textMuted = textTertiary;
 
   static ThemeData get darkTheme {
     return ThemeData(

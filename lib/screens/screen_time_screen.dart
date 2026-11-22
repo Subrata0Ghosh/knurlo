@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
@@ -355,19 +356,46 @@ class _ScreenTimeScreenState extends State<ScreenTimeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(Icons.shield_outlined, color: AppTheme.accentSuccess, size: 20),
-              SizedBox(width: 8),
-              Text(
-                'Regain App Pause & Friction',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+              const Row(
+                children: [
+                  Icon(Icons.shield_rounded, color: AppTheme.accentSuccess, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'Regain App Pause & Friction',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                  ),
+                ],
+              ),
+              InkWell(
+                onTap: _showMindfulFrictionDemo,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentSuccess.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppTheme.accentSuccess.withValues(alpha: 0.3)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.play_arrow_rounded, size: 14, color: AppTheme.accentSuccess),
+                      SizedBox(width: 4),
+                      Text(
+                        'Test Delay',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.accentSuccess),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 6),
           const Text(
-            'Add friction before opening distracting apps during study or work hours.',
+            'Introduces a 10-second mindful pause before opening addictive apps to break doom-scrolling impulse.',
             style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary, height: 1.35),
           ),
           const SizedBox(height: 14),
@@ -378,6 +406,16 @@ class _ScreenTimeScreenState extends State<ScreenTimeScreen> {
           _buildAppPauseTile('Gaming & Entertainment', Icons.sports_esports_outlined),
         ],
       ),
+    );
+  }
+
+  void _showMindfulFrictionDemo() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.background,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => const _MindfulFrictionDemoSheet(),
     );
   }
 
@@ -400,6 +438,127 @@ class _ScreenTimeScreenState extends State<ScreenTimeScreen> {
               });
             },
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MindfulFrictionDemoSheet extends StatefulWidget {
+  const _MindfulFrictionDemoSheet();
+
+  @override
+  State<_MindfulFrictionDemoSheet> createState() => _MindfulFrictionDemoSheetState();
+}
+
+class _MindfulFrictionDemoSheetState extends State<_MindfulFrictionDemoSheet> {
+  int _secondsRemaining = 10;
+  Timer? _timer;
+  bool _canProceed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCountdown();
+  }
+
+  void _startCountdown() {
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_secondsRemaining > 1) {
+        setState(() => _secondsRemaining--);
+      } else {
+        setState(() {
+          _secondsRemaining = 0;
+          _canProceed = true;
+        });
+        _timer?.cancel();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 44,
+            height: 5,
+            decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(10)),
+          ),
+          const SizedBox(height: 24),
+          const Icon(Icons.psychology_alt_rounded, color: AppTheme.accentSuccess, size: 48),
+          const SizedBox(height: 14),
+          const Text(
+            'Mindful Delay & Reflection',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Take a breath. Ask yourself:\n"Is opening this app intentional or an unconscious urge?"',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13.5, color: AppTheme.textSecondary, height: 1.4),
+          ),
+          const SizedBox(height: 28),
+          // Circular Countdown
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: 100,
+                height: 100,
+                child: CircularProgressIndicator(
+                  value: (10 - _secondsRemaining) / 10.0,
+                  strokeWidth: 8,
+                  backgroundColor: AppTheme.surfaceElevated,
+                  color: AppTheme.accentSuccess,
+                ),
+              ),
+              Text(
+                _secondsRemaining > 0 ? '$_secondsRemaining' : '✓',
+                style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accentSuccess,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Return to Focus', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                ),
+              ),
+              if (_canProceed) ...[
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      side: const BorderSide(color: AppTheme.border),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('I Need This', style: TextStyle(color: AppTheme.textSecondary)),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
         ],
       ),
     );
