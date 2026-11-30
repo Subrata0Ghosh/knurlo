@@ -1,168 +1,321 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
+import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
-import '../widgets/app_picker_sheet.dart';
+import '../widgets/modemint_components.dart';
 import 'blocker_screen.dart';
+import 'control_screen.dart';
 import 'focus_timer_screen.dart';
-import 'help_fullscreen_guide.dart';
+import 'permission_centre_screen.dart';
 import 'power_tools_screen.dart';
+import 'settings_screen.dart';
 import 'wallpaper_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final ThemeController? themeController;
+
+  const HomeScreen({super.key, this.themeController});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  late final ThemeController _themeController;
   final AppSettings _settings = AppSettings();
 
   int _selectedTabIndex = 0;
   final Set<int> _visitedTabs = {0};
   bool _isLoading = true;
 
-  Map<String, bool> _permissions = {
-    'accessibility': false,
-    'overlay': false,
-    'notification': false,
-    'usageStats': false,
-    'batteryOptimization': false,
-    'dndAccess': false,
-    'serviceRunning': false,
-    'paymentPaused': false,
-  };
+  Map<String, bool> _permissions = {};
+  SmartModeId? _activeMode;
+  List<String> _favoriteActions = List<String>.from(SmartModeController.allQuickActionIds);
+  List<String> _recentTools = [];
 
-  // Payment Shield state
-  bool _payAutoHideOverlay = true;
-  bool _payAutoPauseA11y = false;
-  List<String> _payCustomPackages = [];
-  bool _payManualPaused = false;
-  int _payPausedSec = 0;
-
-  // Volume state
-  int _currentVolume = 7;
-  int _maxVolume = 15;
-  bool _isMuted = false;
-
-  Timer? _refreshTimer;
+  bool _isTorchOn = false;
+  bool _isAwake = false;
+  int _focusMinutesToday = 0;
+  int _focusSessionsToday = 0;
+  int _blockedAppsCount = 0;
+  bool _blockerEnabled = false;
+  String _shortsMode = 'off';
+  int _shortsToday = 0;
+  int _screenTimeMinutesToday = 0;
+  int _unlocksToday = 0;
+  bool _paymentAutoHide = true;
+  bool _wallpaperEnabled = false;
 
   @override
   void initState() {
     super.initState();
+    _themeController = widget.themeController ?? ThemeController();
     WidgetsBinding.instance.addObserver(this);
-    _initializeData();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) _refreshAllData();
-    });
+    _initialize();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _refreshTimer?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _settings.load().then((_) => _refreshAllData());
+      _refreshDashboard();
     }
   }
 
-  Future<void> _initializeData() async {
+  Future<void> _initialize() async {
     try {
       await _settings.load();
-      await _refreshAllData();
+      await _refreshDashboard();
     } catch (_) {
-      // Ensure UI still opens even if a platform query fails
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _refreshDashboard() async {
+    try {
+      final perms = await NativeBridge.checkPermissions();
+      final activeMode = await SmartModeController.getActiveMode();
+      final favs = await SmartModeController.getFavoriteActions();
+      final recent = await SmartModeController.getRecentTools();
+      final blocker = await NativeBridge.getAppBlockerConfig();
+      final shorts = await NativeBridge.getShortsConfig();
+      final payCfg = await NativeBridge.getPaymentShieldConfig();
+      final wallCfg = await NativeBridge.getWallpaperConfig();
+
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final todayStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final focusMins = prefs.getString('focus_stats_date') == todayStr
+          ? (prefs.getInt('focus_minutes_today') ?? 0)
+          : 0;
+      final focusSess = prefs.getString('focus_stats_date') == todayStr
+          ? (prefs.getInt('focus_sessions_today') ?? 0)
+          : 0;
+
+      int screenMins = 0;
+      int unlocks = 0;
+      if (perms['usageStats'] == true) {
+        final usage = await NativeBridge.getTodayUsageStats();
+        screenMins = usage.fold<int>(0, (s, e) => s + ((e['minutes'] as int?) ?? 0));
+        unlocks = await NativeBridge.getDeviceUnlockCount();
       }
-    }
+
+      if (mounted) {
+        setState(() {
+          _permissions = perms;
+          _settings.overlayEnabled = perms['serviceRunning'] ?? false;
+          _activeMode = activeMode;
+          _favoriteActions = favs;
+          _recentTools = recent;
+          _blockerEnabled = (blocker['enabled'] as bool?) ?? false;
+          _blockedAppsCount = ((blocker['blockedPackages'] as List?) ?? []).length;
+          _shortsMode = (shorts['mode'] as String?) ?? 'off';
+          _shortsToday = (shorts['countToday'] as int?) ?? 0;
+          _focusMinutesToday = focusMins;
+          _focusSessionsToday = focusSess;
+          _screenTimeMinutesToday = screenMins;
+          _unlocksToday = unlocks;
+          _paymentAutoHide = (payCfg['autoHide'] as bool?) ?? true;
+          _wallpaperEnabled = (wallCfg['enabled'] as bool?) ?? false;
+        });
+      }
+    } catch (_) {}
   }
 
-  Future<void> _refreshAllData() async {
-    final perms = await NativeBridge.checkPermissions();
-    final vol = await NativeBridge.getVolumeInfo();
-    final pay = await NativeBridge.getPaymentShieldConfig();
-
-    if (mounted) {
-      setState(() {
-        _permissions = perms;
-        _settings.overlayEnabled = perms['serviceRunning'] ?? false;
-        _currentVolume = vol['current'] as int? ?? _currentVolume;
-        _maxVolume = vol['max'] as int? ?? _maxVolume;
-        _isMuted = vol['isMuted'] as bool? ?? _isMuted;
-        _payAutoHideOverlay = (pay['autoHideOverlay'] as bool?) ?? true;
-        _payAutoPauseA11y = (pay['autoPauseAccessibility'] as bool?) ?? false;
-        _payCustomPackages = List<String>.from((pay['customPackages'] as List?) ?? []);
-        _payManualPaused = (pay['isManualPaused'] as bool?) ?? false;
-        _payPausedSec = (pay['pausedRemainingSeconds'] as int?) ?? 0;
-      });
-    }
+  String _greetingText() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
-  Future<void> _toggleService(bool value) async {
-    if (value && !(_permissions['overlay'] ?? false)) {
-      _showPermissionPrompt(
-        title: 'Overlay Permission Needed',
-        message: 'Android requires "Display over other apps" permission to show the floating virtual buttons.',
-        onGrant: NativeBridge.openOverlaySettings,
-      );
-      return;
-    }
-    if (value && !(_permissions['accessibility'] ?? false)) {
-      _showPermissionPrompt(
-        title: 'Accessibility Service Needed',
-        message:
-            'Required for Lock Screen, Power Menu, Screenshot, Payment Shield, App Blocker, and Shorts limits. Zero personal data is collected.',
-        onGrant: NativeBridge.openAccessibilitySettings,
-      );
-      return;
-    }
+  String _formattedDate() {
+    final now = DateTime.now();
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '${weekdays[now.weekday - 1]}, ${months[now.month - 1]} ${now.day}';
+  }
 
-    setState(() => _settings.overlayEnabled = value);
-    await NativeBridge.setOverlayServiceEnabled(value);
+  String _formatDuration(int mins) {
+    final h = mins ~/ 60;
+    final m = mins % 60;
+    return h > 0 ? '${h}h ${m}m' : '${m}m';
+  }
+
+  Future<void> _toggleAssistant(bool enable) async {
+    if (enable && !((_permissions['overlay'] ?? false) && (_permissions['accessibility'] ?? false))) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+      );
+      await _refreshDashboard();
+      return;
+    }
+    setState(() => _settings.overlayEnabled = enable);
+    await NativeBridge.setOverlayServiceEnabled(enable);
     await _settings.saveAndSync();
-    await _refreshAllData();
+    await _refreshDashboard();
   }
 
-  void _showPermissionPrompt({
-    required String title,
-    required String message,
-    required VoidCallback onGrant,
-  }) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.surface,
-        title: Text(title),
-        content: Text(message, style: const TextStyle(color: AppTheme.textSecondary, height: 1.4)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Later')),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.primaryVolume, foregroundColor: Colors.black),
-            onPressed: () {
-              Navigator.pop(ctx);
-              onGrant();
-            },
-            child: const Text('Open Settings'),
+  Future<void> _onModeTapped(SmartModeDescriptor desc) async {
+    if (desc.id == SmartModeId.custom) {
+      final shouldEdit = _activeMode == SmartModeId.custom ? false : await _showCustomModeSheet();
+      if (shouldEdit == false && _activeMode == SmartModeId.custom) {
+        await SmartModeController.clearActiveMode();
+        setState(() => _activeMode = null);
+        return;
+      }
+    } else if (_activeMode == desc.id) {
+      await SmartModeController.clearActiveMode();
+      setState(() => _activeMode = null);
+      return;
+    }
+
+    final result = await SmartModeController.activateMode(desc.id);
+    await _refreshDashboard();
+    if (!mounted) return;
+
+    if (result.missingPermissions.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${desc.name} Mode: missing ${result.missingPermissions.first}'),
+          action: SnackBarAction(
+            label: 'Permissions',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+            ).then((_) => _refreshDashboard()),
           ),
-        ],
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${desc.name} Mode active: ${result.applied.join(", ")}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<bool?> _showCustomModeSheet() async {
+    final cfg = await SmartModeController.getCustomModeConfig();
+    if (!mounted) return null;
+    String shortsMode = (cfg['shortsMode'] as String?) ?? 'block';
+    bool appBlocker = (cfg['appBlocker'] as bool?) ?? true;
+    bool extraDim = (cfg['extraDim'] as bool?) ?? false;
+    bool keepAwake = (cfg['keepAwake'] as bool?) ?? false;
+    int ringer = (cfg['ringerMode'] as int?) ?? 1;
+    bool paySafe = (cfg['paySafe'] as bool?) ?? false;
+
+    final c = AppTheme.of(context);
+    return showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('Configure Custom Mode', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary)),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Enable App Blocker'),
+                value: appBlocker,
+                onChanged: (v) => setModal(() => appBlocker = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Block Short Videos & Reels'),
+                value: shortsMode == 'block',
+                onChanged: (v) => setModal(() => shortsMode = v ? 'block' : 'off'),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Extra Dim Filter'),
+                value: extraDim,
+                onChanged: (v) => setModal(() => extraDim = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Keep Screen Awake'),
+                value: keepAwake,
+                onChanged: (v) => setModal(() => keepAwake = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Payment Safe Pause (5m)'),
+                value: paySafe,
+                onChanged: (v) => setModal(() => paySafe = v),
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 2, label: Text('Normal')),
+                  ButtonSegment(value: 1, label: Text('Vibrate')),
+                  ButtonSegment(value: 0, label: Text('Silent')),
+                ],
+                selected: {ringer},
+                onSelectionChanged: (s) => setModal(() => ringer = s.first),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.mint,
+                    foregroundColor: const Color(0xFF062018),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () async {
+                    await SmartModeController.saveCustomModeConfig({
+                      'shortsMode': shortsMode,
+                      'appBlocker': appBlocker,
+                      'extraDim': extraDim,
+                      'keepAwake': keepAwake,
+                      'ringerMode': ringer,
+                      'paySafe': paySafe,
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx, true);
+                  },
+                  child: const Text('Save & Activate Custom Mode', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final c = AppTheme.of(context);
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: AppTheme.primaryVolume)),
+      return Scaffold(
+        body: Center(child: CircularProgressIndicator(color: c.mint)),
       );
     }
 
@@ -170,43 +323,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       body: IndexedStack(
         index: _selectedTabIndex,
         children: [
-          _buildAssistantTab(),
-          _visitedTabs.contains(1) ? const BlockerScreen() : const SizedBox.shrink(),
-          _visitedTabs.contains(2) ? const WallpaperScreen() : const SizedBox.shrink(),
-          _visitedTabs.contains(3) ? const FocusTimerScreen() : const SizedBox.shrink(),
-          _visitedTabs.contains(4) ? const PowerToolsScreen() : const SizedBox.shrink(),
+          _buildHomeTab(c),
+          _visitedTabs.contains(1)
+              ? ControlScreen(themeController: _themeController, onStateChanged: _refreshDashboard)
+              : const SizedBox.shrink(),
+          _visitedTabs.contains(2)
+              ? FocusTimerScreen(themeController: _themeController)
+              : const SizedBox.shrink(),
+          _visitedTabs.contains(3)
+              ? PowerToolsScreen(themeController: _themeController)
+              : const SizedBox.shrink(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedTabIndex,
-        onDestinationSelected: (idx) => setState(() {
-          _selectedTabIndex = idx;
-          _visitedTabs.add(idx);
-        }),
+        onDestinationSelected: (idx) {
+          setState(() {
+            _selectedTabIndex = idx;
+            _visitedTabs.add(idx);
+          });
+          if (idx == 0) _refreshDashboard();
+        },
         destinations: const [
           NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
             icon: Icon(Icons.touch_app_outlined),
-            selectedIcon: Icon(Icons.touch_app_rounded, color: AppTheme.primaryVolume),
-            label: 'Assistant',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.shield_outlined),
-            selectedIcon: Icon(Icons.shield_rounded, color: AppTheme.primaryPower),
-            label: 'Blocker',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.wallpaper_outlined),
-            selectedIcon: Icon(Icons.wallpaper_rounded, color: AppTheme.primaryVolume),
-            label: 'Wallpaper',
+            selectedIcon: Icon(Icons.touch_app_rounded),
+            label: 'Control',
           ),
           NavigationDestination(
             icon: Icon(Icons.spa_outlined),
-            selectedIcon: Icon(Icons.spa_rounded, color: AppTheme.accentSuccess),
+            selectedIcon: Icon(Icons.spa_rounded),
             label: 'Focus',
           ),
           NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded, color: AppTheme.accentWarning),
+            icon: Icon(Icons.build_outlined),
+            selectedIcon: Icon(Icons.build_rounded),
             label: 'Tools',
           ),
         ],
@@ -214,819 +370,1135 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildAssistantTab() {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
+  void _jumpToTab(int idx) {
+    setState(() {
+      _selectedTabIndex = idx;
+      _visitedTabs.add(idx);
+    });
+  }
+
+  Future<void> _openSearchLauncher() async {
+    final c = AppTheme.of(context);
+    final items = <(String, String, IconData, Color, VoidCallback)>[
+      (
+        'Payment Shield',
+        'Auto-hide overlays on UPI & bank apps',
+        Icons.verified_user_rounded,
+        c.mint,
+        () => _jumpToTab(1),
+      ),
+      (
+        'Floating Assistant & Keys',
+        'Pill position, size, tap & swipe actions',
+        Icons.touch_app_rounded,
+        c.teal,
+        () => _jumpToTab(1),
+      ),
+      (
+        'Short-Video Guard',
+        'Block Shorts & Reels across apps',
+        Icons.play_disabled_rounded,
+        c.violet,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const BlockerScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Scheduled App Blocker',
+        'Weekday rules & custom app restrictions',
+        Icons.shield_rounded,
+        c.teal,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const BlockerScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Website Blocker',
+        'Block only specific domains in mobile browsers',
+        Icons.public_off_rounded,
+        c.teal,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const BlockerScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Focus Timer & Wellbeing',
+        'Pomodoro, Box Breathing & 7-day usage',
+        Icons.spa_rounded,
+        c.mint,
+        () => _jumpToTab(2),
+      ),
+      (
+        'Auto Wallpaper Engine',
+        'Gallery shuffle, folders & day-wise',
+        Icons.wallpaper_rounded,
+        c.violet,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const WallpaperScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Power & Device Tools',
+        'Battery, Flashlight, Extra Dim, Volume',
+        Icons.build_rounded,
+        c.teal,
+        () => _jumpToTab(3),
+      ),
+      (
+        'Permission Centre',
+        'Accessibility, Overlay, Usage & disclosures',
+        Icons.security_rounded,
+        c.mint,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Settings & Backup',
+        'Theme, Charging alerts, Export/Import JSON',
+        Icons.settings_rounded,
+        c.textSecondary,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SettingsScreen(themeController: _themeController)),
+            ).then((_) => _refreshDashboard()),
+      ),
+    ];
+
+    String query = '';
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final filtered = items.where((item) {
+            if (query.trim().isEmpty) return true;
+            final q = query.toLowerCase();
+            return item.$1.toLowerCase().contains(q) || item.$2.toLowerCase().contains(q);
+          }).toList();
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              14,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  autofocus: true,
+                  style: TextStyle(color: c.textPrimary, fontSize: 14.5),
+                  decoration: InputDecoration(
+                    hintText: 'Search tools, guards, settings...',
+                    hintStyle: TextStyle(color: c.textMuted),
+                    prefixIcon: Icon(Icons.search_rounded, color: c.teal),
+                    filled: true,
+                    fillColor: c.surfaceElevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: c.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: c.border),
+                    ),
+                  ),
+                  onChanged: (v) => setModal(() => query = v),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 340),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (_, idx) {
+                      final it = filtered[idx];
+                      return ListTile(
+                        dense: true,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        tileColor: c.surfaceElevated,
+                        leading: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: it.$4.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(it.$3, color: it.$4, size: 19),
+                        ),
+                        title: Text(it.$1, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                        subtitle: Text(it.$2, style: TextStyle(color: c.textSecondary, fontSize: 11.5)),
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary, size: 18),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          it.$5();
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showQuickModesSheet() async {
+    final c = AppTheme.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.touch_app_rounded, color: AppTheme.primaryVolume, size: 22),
-            SizedBox(width: 10),
-            Text('Button Assistant'),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Smart Modes',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary),
+                ),
+                if (_activeMode != null)
+                  TextButton(
+                    onPressed: () async {
+                      await SmartModeController.clearActiveMode();
+                      if (mounted) setState(() => _activeMode = null);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: Text('Clear', style: TextStyle(color: c.teal, fontWeight: FontWeight.w700)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: SmartModeController.modes.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.55,
+              ),
+              itemBuilder: (_, idx) {
+                final m = SmartModeController.modes[idx];
+                return ModeCard(
+                  icon: m.icon,
+                  name: m.name,
+                  subtitle: m.subtitle,
+                  isActive: _activeMode == m.id,
+                  accentColor: m.id == SmartModeId.payment ? c.teal : c.mint,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _onModeTapped(m);
+                  },
+                );
+              },
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildHomeTab(ModeMintColors c) {
+    final serviceRunning = _permissions['serviceRunning'] ?? false;
+    final paymentPaused = _permissions['paymentPaused'] ?? false;
+    final grantedList = [
+      _permissions['accessibility'] ?? false,
+      _permissions['overlay'] ?? false,
+      _permissions['notification'] ?? false,
+      _permissions['usageStats'] ?? false,
+      _permissions['batteryOptimization'] ?? false,
+      _permissions['dndAccess'] ?? false,
+    ];
+    final grantedCount = grantedList.where((e) => e).length;
+    final coreMissing = !(_permissions['accessibility'] ?? false) || !(_permissions['overlay'] ?? false);
+
+    return Scaffold(
+      appBar: ModeMintAppBar(
+        title: AppTheme.appName,
+        subtitle: AppTheme.tagline,
+        showLogo: true,
         actions: [
           IconButton(
-            tooltip: 'Fullscreen & Gaming Guide',
-            icon: const Icon(Icons.help_outline_rounded, color: AppTheme.textSecondary),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const HelpFullscreenGuide()),
-              );
-            },
+            tooltip: 'Search Tools',
+            icon: Icon(Icons.search_rounded, color: c.textSecondary),
+            onPressed: _openSearchLauncher,
+          ),
+          IconButton(
+            tooltip: 'Permission Centre',
+            icon: Icon(
+              coreMissing ? Icons.security_update_warning_rounded : Icons.verified_user_outlined,
+              color: coreMissing ? c.warning : c.mint,
+            ),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+            ).then((_) => _refreshDashboard()),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: Icon(Icons.settings_outlined, color: c.textSecondary),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SettingsScreen(themeController: _themeController)),
+            ).then((_) => _refreshDashboard()),
           ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _refreshAllData,
+        onRefresh: _refreshDashboard,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            _buildMasterCard(),
-            const SizedBox(height: 14),
-            _buildPaymentShieldCard(),
-            const SizedBox(height: 14),
-            _buildPositionCard(),
-            const SizedBox(height: 14),
-            _buildVirtualControlsCard(),
-            const SizedBox(height: 14),
-            _buildPermissionsCard(),
-            const SizedBox(height: 14),
-            _buildBehaviorCard(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMasterCard() {
-    final isRunning = _permissions['serviceRunning'] ?? false;
-    final posLabel = _positionLabel(_settings.pillPosition);
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: () => _toggleService(!_settings.overlayEnabled),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: isRunning
-                ? [AppTheme.primaryVolume.withValues(alpha: 0.16), AppTheme.surface]
-                : [AppTheme.surface, AppTheme.surface],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isRunning ? AppTheme.primaryVolume.withValues(alpha: 0.5) : AppTheme.border,
-            width: 1.2,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: isRunning ? AppTheme.primaryVolumeGlow : AppTheme.surfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                isRunning ? Icons.radio_button_checked_rounded : Icons.power_settings_new_rounded,
-                color: isRunning ? AppTheme.primaryVolume : AppTheme.textSecondary,
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            // Greeting, Date & Search Pill
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Floating Pill',
-                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: _payManualPaused
-                              ? AppTheme.accentWarning.withValues(alpha: 0.2)
-                              : isRunning
-                                  ? AppTheme.accentSuccess.withValues(alpha: 0.18)
-                                  : AppTheme.surfaceElevated,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          _payManualPaused ? 'PAY PAUSED' : (isRunning ? 'ACTIVE' : 'OFF'),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: _payManualPaused
-                                ? AppTheme.accentWarning
-                                : isRunning
-                                    ? AppTheme.accentSuccess
-                                    : AppTheme.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    isRunning ? 'Docked at $posLabel' : 'Tap to activate virtual power & volume keys',
-                    style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            Switch(value: _settings.overlayEnabled, onChanged: _toggleService),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // --- Payment & Security Shield (PhonePe / Paytm / UPI Fix) ---
-  Widget _buildPaymentShieldCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(
-        borderColor: _payAutoHideOverlay
-            ? AppTheme.accentSuccess.withValues(alpha: 0.4)
-            : AppTheme.border,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentSuccess.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(Icons.verified_user_rounded, color: AppTheme.accentSuccess, size: 20),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PhonePe & Paytm Payment Shield',
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-                    ),
-                    Text(
-                      'Prevents UPI & banking security overlay blocks',
-                      style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Auto-Hide Overlays on Payment Apps',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-            ),
-            subtitle: const Text(
-              'Detaches floating pill & Extra Dim automatically when PhonePe, Paytm, GPay, BHIM, or bank apps open.',
-              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-            ),
-            value: _payAutoHideOverlay,
-            onChanged: (v) async {
-              setState(() => _payAutoHideOverlay = v);
-              await NativeBridge.savePaymentShieldConfig(
-                autoHideOverlay: _payAutoHideOverlay,
-                autoPauseAccessibility: _payAutoPauseA11y,
-                customPackages: _payCustomPackages,
-              );
-            },
-          ),
-          const Divider(color: AppTheme.border, height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text(
-              'Auto-Pause Accessibility on Payment Apps',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-            ),
-            subtitle: const Text(
-              'Enable if PhonePe/Paytm still flags Accessibility Service. Pauses safely & sends a 1-tap restore notification.',
-              style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary),
-            ),
-            value: _payAutoPauseA11y,
-            onChanged: (v) async {
-              setState(() => _payAutoPauseA11y = v);
-              await NativeBridge.savePaymentShieldConfig(
-                autoHideOverlay: _payAutoHideOverlay,
-                autoPauseAccessibility: _payAutoPauseA11y,
-                customPackages: _payCustomPackages,
-              );
-            },
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _payManualPaused ? AppTheme.accentSuccess : AppTheme.primaryVolume,
-                    side: BorderSide(
-                      color: (_payManualPaused ? AppTheme.accentSuccess : AppTheme.primaryVolume)
-                          .withValues(alpha: 0.45),
-                    ),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                  ),
-                  icon: Icon(_payManualPaused ? Icons.play_arrow_rounded : Icons.pause_rounded, size: 18),
-                  label: Text(
-                    _payManualPaused ? 'Resume (${(_payPausedSec / 60).ceil()}m)' : 'Pay Safe (5m)',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                  ),
-                  onPressed: () async {
-                    if (_payManualPaused) {
-                      await NativeBridge.resumeFromPayment();
-                    } else {
-                      await NativeBridge.pauseForPayment(minutes: 5);
-                    }
-                    await _refreshAllData();
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.textPrimary,
-                    side: const BorderSide(color: AppTheme.border),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                  ),
-                  icon: const Icon(Icons.add_moderator_outlined, size: 17),
-                  label: Text(
-                    'Bank Apps (${_payCustomPackages.length})',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                  ),
-                  onPressed: _pickPaymentApps,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _pickPaymentApps() async {
-    final res = await AppPickerSheet.show(
-      context,
-      title: 'Protected Payment & Bank Apps',
-      subtitle: 'PhonePe, Paytm, GPay & major banks are already protected',
-      initialSelected: _payCustomPackages.toSet(),
-      defaultFilter: 'payment',
-    );
-    if (res != null) {
-      setState(() => _payCustomPackages = res.toList());
-      await NativeBridge.savePaymentShieldConfig(
-        autoHideOverlay: _payAutoHideOverlay,
-        autoPauseAccessibility: _payAutoPauseA11y,
-        customPackages: _payCustomPackages,
-      );
-    }
-  }
-
-  // --- Pill Position (Left / Right / Mobile Nav Bar) ---
-  Widget _buildPositionCard() {
-    final positions = [
-      ('left_edge', 'Left Edge', Icons.align_horizontal_left_rounded),
-      ('right_edge', 'Right Edge', Icons.align_horizontal_right_rounded),
-      ('nav_left', 'Nav Left', Icons.south_west_rounded),
-      ('nav_center', 'Nav Center', Icons.south_rounded),
-      ('nav_right', 'Nav Right', Icons.south_east_rounded),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.open_with_rounded, color: AppTheme.primaryVolume, size: 20),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Position & Nav Bar Placement',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-                ),
-              ),
-              _buildMiniPhonePreview(_settings.pillPosition),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: positions.map((item) {
-              final id = item.$1;
-              final label = item.$2;
-              final icon = item.$3;
-              final selected = _settings.pillPosition == id;
-              return GestureDetector(
-                onTap: () async {
-                  setState(() => _settings.pillPosition = id);
-                  await _settings.saveAndSync();
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: selected ? AppTheme.primaryVolume.withValues(alpha: 0.18) : AppTheme.surfaceElevated,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: selected ? AppTheme.primaryVolume : AppTheme.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 15, color: selected ? AppTheme.primaryVolume : AppTheme.textSecondary),
-                      const SizedBox(width: 6),
                       Text(
-                        label,
+                        _greetingText(),
                         style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? AppTheme.primaryVolume : AppTheme.textPrimary,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: c.textPrimary,
+                          letterSpacing: -0.5,
                         ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _formattedDate(),
+                        style: TextStyle(fontSize: 12.5, color: c.textSecondary, fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
                 ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          if (_settings.isNavBarMode) ...[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Nav Bar Bottom Offset', style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
-                Text('${_settings.navBottomMarginDp} dp',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryVolume)),
-              ],
-            ),
-            Slider(
-              value: _settings.navBottomMarginDp.toDouble().clamp(0, 64),
-              min: 0,
-              max: 64,
-              divisions: 16,
-              onChanged: (v) => setState(() => _settings.navBottomMarginDp = v.toInt()),
-              onChangeEnd: (_) => _settings.saveAndSync(),
-            ),
-          ] else ...[
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Vertical Edge Height', style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
-                Text('${(_settings.edgeYPercent * 100).toInt()}%',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryVolume)),
-              ],
-            ),
-            Slider(
-              value: _settings.edgeYPercent.clamp(0.08, 0.85),
-              min: 0.08,
-              max: 0.85,
-              divisions: 15,
-              onChanged: (v) => setState(() => _settings.edgeYPercent = v),
-              onChangeEnd: (_) => _settings.saveAndSync(),
-            ),
-          ],
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('Pill Size', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'small', label: Text('S', style: TextStyle(fontSize: 12))),
-                  ButtonSegment(value: 'medium', label: Text('M', style: TextStyle(fontSize: 12))),
-                  ButtonSegment(value: 'large', label: Text('L', style: TextStyle(fontSize: 12))),
-                ],
-                selected: {_settings.pillSize},
-                onSelectionChanged: (s) async {
-                  setState(() => _settings.pillSize = s.first);
-                  await _settings.saveAndSync();
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMiniPhonePreview(String pos) {
-    Alignment pillAlign = Alignment.centerRight;
-    bool horizontal = false;
-    switch (pos) {
-      case 'left_edge':
-        pillAlign = Alignment.centerLeft;
-        break;
-      case 'nav_left':
-        pillAlign = Alignment.bottomLeft;
-        horizontal = true;
-        break;
-      case 'nav_center':
-        pillAlign = Alignment.bottomCenter;
-        horizontal = true;
-        break;
-      case 'nav_right':
-        pillAlign = Alignment.bottomRight;
-        horizontal = true;
-        break;
-      default:
-        pillAlign = Alignment.centerRight;
-    }
-
-    return Container(
-      width: 28,
-      height: 46,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppTheme.background,
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: AppTheme.border, width: 1.5),
-      ),
-      child: Align(
-        alignment: pillAlign,
-        child: Container(
-          width: horizontal ? 11 : 4,
-          height: horizontal ? 4 : 13,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryVolume,
-            borderRadius: BorderRadius.circular(3),
-          ),
-        ),
-      ),
-    );
-  }
-
-  String _positionLabel(String pos) {
-    switch (pos) {
-      case 'left_edge':
-        return 'Left Edge';
-      case 'nav_left':
-        return 'Nav Bar Left';
-      case 'nav_center':
-        return 'Nav Bar Center';
-      case 'nav_right':
-        return 'Nav Bar Right';
-      default:
-        return 'Right Edge';
-    }
-  }
-
-  Widget _buildVirtualControlsCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.gamepad_rounded, color: AppTheme.primaryVolume, size: 20),
-              SizedBox(width: 8),
-              Text(
-                'Quick Virtual Keys',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _quickKeyTile(
-                  icon: Icons.lock_outline_rounded,
-                  label: 'Lock',
-                  color: AppTheme.primaryVolume,
-                  onTap: () async {
-                    final ok = await NativeBridge.lockScreen();
-                    if (!ok && mounted) _showA11ySnack();
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _quickKeyTile(
-                  icon: Icons.power_settings_new_rounded,
-                  label: 'Power',
-                  color: AppTheme.primaryPower,
-                  onTap: () async {
-                    final ok = await NativeBridge.showPowerMenu();
-                    if (!ok && mounted) _showA11ySnack();
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _quickKeyTile(
-                  icon: Icons.screenshot_rounded,
-                  label: 'Shot',
-                  color: AppTheme.accentSuccess,
-                  onTap: () async {
-                    final ok = await NativeBridge.takeScreenshot();
-                    if (!ok && mounted) _showA11ySnack();
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppTheme.surfaceElevated.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      _isMuted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                      color: _isMuted ? AppTheme.accentWarning : AppTheme.primaryVolume,
-                      size: 18,
+                InkWell(
+                  onTap: _openSearchLauncher,
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: c.border),
                     ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Media Volume ($_currentVolume/$_maxVolume)',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.search_rounded, size: 15, color: c.teal),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Search tools...',
+                          style: TextStyle(color: c.textSecondary, fontSize: 12, fontWeight: FontWeight.w500),
+                        ),
+                      ],
                     ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: NativeBridge.openVolumePanel,
-                      child: const Text('Panel', style: TextStyle(fontSize: 12, color: AppTheme.primaryVolume)),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: _currentVolume.toDouble().clamp(0, _maxVolume.toDouble()),
-                  min: 0,
-                  max: _maxVolume.toDouble(),
-                  divisions: _maxVolume > 0 ? _maxVolume : 15,
-                  onChanged: (v) {
-                    setState(() => _currentVolume = v.toInt());
-                    NativeBridge.setVolume(_currentVolume);
-                  },
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _quickKeyTile({
-    required IconData icon,
-    required String label,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(height: 6),
-            Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showA11ySnack() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Enable Accessibility Service below first'),
-        duration: Duration(seconds: 2),
-      ),
-    );
-  }
-
-  Widget _buildPermissionsCard() {
-    final items = [
-      (
-        'Accessibility Service',
-        'Lock screen, Power Menu, Payment Shield & Blocker',
-        _permissions['accessibility'] ?? false,
-        NativeBridge.openAccessibilitySettings,
-      ),
-      (
-        'Display Over Other Apps',
-        'Shows floating virtual buttons on screen',
-        _permissions['overlay'] ?? false,
-        NativeBridge.openOverlaySettings,
-      ),
-      (
-        'Notifications',
-        'Quick controls & Payment resume alerts',
-        _permissions['notification'] ?? false,
-        NativeBridge.openNotificationSettings,
-      ),
-      (
-        'Usage Access',
-        'Tracks screen time & app usage stats',
-        _permissions['usageStats'] ?? false,
-        NativeBridge.openUsageSettings,
-      ),
-      (
-        'Battery Exemption',
-        'Keeps assistant alive in background',
-        _permissions['batteryOptimization'] ?? false,
-        NativeBridge.requestBatteryOptimization,
-      ),
-      (
-        'Do Not Disturb Access',
-        'Needed by Android to toggle Silent ringer mode',
-        _permissions['dndAccess'] ?? false,
-        NativeBridge.openDndSettings,
-      ),
-    ];
-
-    final grantedCount = items.where((i) => i.$3).length;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          initiallyExpanded: grantedCount < items.length,
-          title: Row(
-            children: [
-              Icon(
-                grantedCount == items.length ? Icons.check_circle_rounded : Icons.security_rounded,
-                color: grantedCount == items.length ? AppTheme.accentSuccess : AppTheme.accentWarning,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              const Text(
-                'Permissions Health',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: (grantedCount == items.length ? AppTheme.accentSuccess : AppTheme.accentWarning)
-                      .withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '$grantedCount / ${items.length}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: grantedCount == items.length ? AppTheme.accentSuccess : AppTheme.accentWarning,
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // Split 2-Column Hero Row (System Status + Quick Status)
+            _buildHeroStatusRow(
+              c,
+              coreMissing: coreMissing,
+              serviceRunning: serviceRunning,
+              paymentPaused: paymentPaused,
+              grantedCount: grantedCount,
+            ),
+            const SizedBox(height: 14),
+
+            // Virtual Hardware Keys Quick Strip
+            _buildVirtualKeysStrip(c, serviceRunning: serviceRunning),
+            const SizedBox(height: 18),
+
+            // 2x3 ModeMint Feature Grid
+            const SectionHeader(title: 'ModeMint Suite'),
+            const SizedBox(height: 10),
+            _buildFeatureGrid(c, paymentPaused: paymentPaused),
+            const SizedBox(height: 20),
+
+            // Important Quick Actions
+            SectionHeader(
+              title: 'Quick Actions',
+              actionLabel: 'Customize',
+              onAction: _customizeQuickActions,
+            ),
+            const SizedBox(height: 10),
+            _buildQuickActionsGrid(c),
+            const SizedBox(height: 20),
+
+            // Smart Modes
+            SectionHeader(
+              title: 'Smart Modes',
+              actionLabel: _activeMode != null ? 'Clear' : 'Custom',
+              onAction: () async {
+                if (_activeMode != null) {
+                  await SmartModeController.clearActiveMode();
+                  setState(() => _activeMode = null);
+                } else {
+                  await _showCustomModeSheet();
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: SmartModeController.modes.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.45,
               ),
-            ],
-          ),
-          children: items.map((item) {
-            final granted = item.$3;
-            return Padding(
-              padding: const EdgeInsets.only(top: 10),
+              itemBuilder: (context, idx) {
+                final m = SmartModeController.modes[idx];
+                return ModeCard(
+                  icon: m.icon,
+                  name: m.name,
+                  subtitle: m.subtitle,
+                  isActive: _activeMode == m.id,
+                  accentColor: m.id == SmartModeId.payment ? c.teal : c.mint,
+                  onTap: () => _onModeTapped(m),
+                );
+              },
+            ),
+            const SizedBox(height: 20),
+
+            // Today's Overview Cards
+            const SectionHeader(title: "Today's Overview"),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _overviewMiniCard(
+                    c: c,
+                    icon: Icons.timer_outlined,
+                    color: c.mint,
+                    value: '${_focusMinutesToday}m',
+                    label: 'Focus ($_focusSessionsToday sess)',
+                    onTap: () => _jumpToTab(2),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _overviewMiniCard(
+                    c: c,
+                    icon: Icons.shield_outlined,
+                    color: c.teal,
+                    value: _blockerEnabled ? '$_blockedAppsCount apps' : 'Off',
+                    label: 'Shorts: ${_shortsMode == "off" ? "Off" : "$_shortsToday today"}',
+                    onTap: () => _jumpToTab(2),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            DashboardCard(
+              onTap: () => _jumpToTab(2),
               child: Row(
                 children: [
-                  Icon(
-                    granted ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                    color: granted ? AppTheme.accentSuccess : AppTheme.accentWarning,
-                    size: 19,
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: c.teal.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(Icons.donut_large_rounded, color: c.teal, size: 22),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(item.$1,
-                            style: const TextStyle(
-                                fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
-                        Text(item.$2, style: const TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+                        Text('Device Usage Overview',
+                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                        const SizedBox(height: 2),
+                        Text(
+                          (_permissions['usageStats'] ?? false)
+                              ? '${_formatDuration(_screenTimeMinutesToday)} screen time • $_unlocksToday unlocks today'
+                              : 'Grant Usage Access to view screen time & unlocks',
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
+                        ),
                       ],
                     ),
                   ),
-                  if (!granted)
-                    TextButton(
-                      onPressed: () {
-                        item.$4();
-                      },
-                      child: const Text('Grant',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryVolume)),
-                    )
-                  else
-                    const Text('Ready',
-                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.accentSuccess)),
+                  Icon(Icons.chevron_right_rounded, color: c.textSecondary),
                 ],
               ),
-            );
-          }).toList(),
+            ),
+
+            if (_recentTools.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const SectionHeader(title: 'Recently Used Tools'),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _recentTools.map((tool) {
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Text(tool, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                  );
+                }).toList(),
+              ),
+            ],
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildBehaviorCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: const Row(
+  Widget _buildHeroStatusRow(
+    ModeMintColors c, {
+    required bool coreMissing,
+    required bool serviceRunning,
+    required bool paymentPaused,
+    required int grantedCount,
+  }) {
+    final heroAccent = coreMissing
+        ? c.warning
+        : (paymentPaused ? c.teal : c.mint);
+    final heroTitle = coreMissing
+        ? 'SETUP\nNEEDED'
+        : (paymentPaused ? 'PAYMENT\nSAFE' : 'SYSTEM\nSECURE');
+    final heroBadge = coreMissing
+        ? 'Grant Core Access'
+        : (serviceRunning ? 'Assistant Active' : 'Protection Ready');
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 11,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () {
+                if (coreMissing) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                  ).then((_) => _refreshDashboard());
+                } else {
+                  _toggleAssistant(!_settings.overlayEnabled);
+                }
+              },
+              child: Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      heroAccent.withValues(alpha: 0.28),
+                      c.violet.withValues(alpha: 0.22),
+                      c.surfaceElevated,
+                    ],
+                  ),
+                  border: Border.all(color: heroAccent.withValues(alpha: 0.45), width: 1.2),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          heroTitle,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            height: 1.15,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: heroAccent.withValues(alpha: 0.2),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            coreMissing ? Icons.warning_amber_rounded : Icons.verified_user_rounded,
+                            size: 16,
+                            color: heroAccent,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: c.background.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: heroAccent.withValues(alpha: 0.35)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            serviceRunning ? Icons.check_circle_rounded : Icons.radio_button_checked_rounded,
+                            size: 13,
+                            color: heroAccent,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              heroBadge,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: c.textPrimary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 10,
+            child: DashboardCard(
+              padding: const EdgeInsets.all(14),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+              ).then((_) => _refreshDashboard()),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Quick Status',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, size: 16, color: c.textSecondary),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _quickStatusRow(
+                    c,
+                    dotColor: coreMissing ? c.warning : c.mint,
+                    label: 'Perms',
+                    value: '$grantedCount/6',
+                  ),
+                  const SizedBox(height: 4),
+                  _quickStatusRow(
+                    c,
+                    dotColor: _shortsMode == 'off' ? c.textMuted : c.violet,
+                    label: 'Shorts',
+                    value: _shortsMode == 'off' ? 'Off' : '$_shortsToday',
+                  ),
+                  const SizedBox(height: 4),
+                  _quickStatusRow(
+                    c,
+                    dotColor: _focusMinutesToday > 0 ? c.teal : c.textMuted,
+                    label: 'Focus',
+                    value: '${_focusMinutesToday}m',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quickStatusRow(
+    ModeMintColors c, {
+    required Color dotColor,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(color: c.textSecondary, fontSize: 12),
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            color: c.textPrimary,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVirtualKeysStrip(ModeMintColors c, {required bool serviceRunning}) {
+    return DashboardCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Icon(Icons.gesture_rounded, color: AppTheme.primaryVolume, size: 20),
-              SizedBox(width: 8),
-              Text(
-                'Gestures & Safeguards',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Virtual Hardware Keys',
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      serviceRunning
+                          ? 'Floating assistant pill active on screen'
+                          : 'One-tap system & floating key controls',
+                      style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+              Switch(value: _settings.overlayEnabled, onChanged: _toggleAssistant),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _hwKeyButton(
+                c,
+                tooltip: 'Lock Screen',
+                icon: Icons.lock_outline_rounded,
+                color: c.mint,
+                onTap: () async {
+                  await SmartModeController.recordToolUsage('Lock Screen');
+                  await NativeBridge.lockScreen();
+                  _refreshDashboard();
+                },
+              ),
+              const SizedBox(width: 8),
+              _hwKeyButton(
+                c,
+                tooltip: 'Volume Down',
+                icon: Icons.volume_down_rounded,
+                color: c.teal,
+                onTap: () async {
+                  await SmartModeController.recordToolUsage('Volume Down');
+                  await NativeBridge.volumeDown();
+                },
+              ),
+              const SizedBox(width: 8),
+              _hwKeyButton(
+                c,
+                tooltip: 'Volume Up',
+                icon: Icons.volume_up_rounded,
+                color: c.teal,
+                onTap: () async {
+                  await SmartModeController.recordToolUsage('Volume Up');
+                  await NativeBridge.volumeUp();
+                },
+              ),
+              const SizedBox(width: 8),
+              _hwKeyButton(
+                c,
+                tooltip: 'Screenshot',
+                icon: Icons.screenshot_rounded,
+                color: c.violet,
+                onTap: () async {
+                  await SmartModeController.recordToolUsage('Screenshot');
+                  await NativeBridge.takeScreenshot();
+                },
+              ),
+              const SizedBox(width: 8),
+              _hwKeyButton(
+                c,
+                tooltip: 'Power Menu',
+                icon: Icons.power_settings_new_rounded,
+                color: c.danger,
+                onTap: () async {
+                  await SmartModeController.recordToolUsage('Power Menu');
+                  await NativeBridge.showPowerMenu();
+                },
               ),
             ],
           ),
-          children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Auto-Hide in Landscape', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              subtitle: const Text('Hides pill during landscape games & videos',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
-              value: _settings.hideInLandscape,
-              onChanged: (v) async {
-                setState(() => _settings.hideInLandscape = v);
-                await _settings.saveAndSync();
-              },
+        ],
+      ),
+    );
+  }
+
+  Widget _hwKeyButton(
+    ModeMintColors c, {
+    required String tooltip,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: c.surfaceElevated,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Container(
+              height: 42,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.border),
+              ),
+              child: Icon(icon, color: color, size: 20),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Smart Idle Edge Docking', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              subtitle: const Text('Dims and tucks pill after 3.5s idle',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
-              value: _settings.autoDockIdle,
-              onChanged: (v) async {
-                setState(() => _settings.autoDockIdle = v);
-                await _settings.saveAndSync();
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Double-Tap Pill to Lock', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              value: _settings.doubleTapLock,
-              onChanged: (v) async {
-                setState(() => _settings.doubleTapLock = v);
-                await _settings.saveAndSync();
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Swipe Pill for Volume', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              subtitle: const Text('Vertical swipe on edge, horizontal on Nav Bar',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
-              value: _settings.swipeVolume,
-              onChanged: (v) async {
-                setState(() => _settings.swipeVolume = v);
-                await _settings.saveAndSync();
-              },
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Haptic Feedback', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              value: _settings.hapticFeedback,
-              onChanged: (v) async {
-                setState(() => _settings.hapticFeedback = v);
-                await _settings.saveAndSync();
-              },
-            ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildFeatureGrid(ModeMintColors c, {required bool paymentPaused}) {
+    final activeModeName = _activeMode != null
+        ? SmartModeController.modes.firstWhere((m) => m.id == _activeMode).name
+        : '6 presets';
+
+    final tiles = [
+      FeatureGridTile(
+        icon: Icons.verified_user_rounded,
+        title: 'Payment Shield',
+        status: paymentPaused ? 'Pay Safe 5m' : (_paymentAutoHide ? 'Auto-Hide On' : 'Configure'),
+        accentColor: c.mint,
+        isHighlighted: paymentPaused || _paymentAutoHide,
+        onTap: () => _jumpToTab(1),
+      ),
+      FeatureGridTile(
+        icon: Icons.play_disabled_rounded,
+        title: 'Short-Video Guard',
+        status: _shortsMode == 'off'
+            ? 'Tap to set'
+            : (_shortsMode == 'block' ? 'Blocked' : '$_shortsToday watched'),
+        accentColor: c.violet,
+        isHighlighted: _shortsMode != 'off',
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const BlockerScreen()),
+        ).then((_) => _refreshDashboard()),
+      ),
+      FeatureGridTile(
+        icon: Icons.shield_rounded,
+        title: 'App Blocker',
+        status: _blockerEnabled ? '$_blockedAppsCount apps' : 'Scheduled',
+        accentColor: c.teal,
+        isHighlighted: _blockerEnabled,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const BlockerScreen()),
+        ).then((_) => _refreshDashboard()),
+      ),
+      FeatureGridTile(
+        icon: Icons.auto_awesome_rounded,
+        title: 'Smart Modes',
+        status: activeModeName,
+        accentColor: c.mint,
+        isHighlighted: _activeMode != null,
+        onTap: _showQuickModesSheet,
+      ),
+      FeatureGridTile(
+        icon: Icons.wallpaper_rounded,
+        title: 'Auto Wallpaper',
+        status: _wallpaperEnabled ? 'Active' : 'Gallery / Day',
+        accentColor: c.violet,
+        isHighlighted: _wallpaperEnabled,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const WallpaperScreen()),
+        ).then((_) => _refreshDashboard()),
+      ),
+      FeatureGridTile(
+        icon: Icons.timer_rounded,
+        title: 'Focus Tools',
+        status: _focusMinutesToday > 0 ? '${_focusMinutesToday}m today' : 'Pomodoro',
+        accentColor: c.teal,
+        isHighlighted: _focusMinutesToday > 0,
+        onTap: () => _jumpToTab(2),
+      ),
+    ];
+
+    return GridView.count(
+      crossAxisCount: 3,
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 10,
+      childAspectRatio: 0.94,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      children: tiles,
+    );
+  }
+
+  Widget _buildQuickActionsGrid(ModeMintColors c) {
+    final definitions = <String, (IconData, String, Color, bool, VoidCallback)>{
+      'lock': (
+        Icons.lock_outline_rounded,
+        'Lock',
+        c.mint,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Lock Screen');
+          await NativeBridge.lockScreen();
+          _refreshDashboard();
+        }
+      ),
+      'screenshot': (
+        Icons.screenshot_rounded,
+        'Screenshot',
+        c.teal,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Screenshot');
+          await NativeBridge.takeScreenshot();
+          _refreshDashboard();
+        }
+      ),
+      'torch': (
+        _isTorchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
+        'Flashlight',
+        c.warning,
+        _isTorchOn,
+        () async {
+          await SmartModeController.recordToolUsage('Flashlight');
+          final next = await NativeBridge.toggleTorch(!_isTorchOn);
+          if (mounted) setState(() => _isTorchOn = next);
+          _refreshDashboard();
+        }
+      ),
+      'volume': (
+        Icons.volume_up_rounded,
+        'Volume',
+        c.teal,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Volume Panel');
+          await NativeBridge.openVolumePanel();
+          _refreshDashboard();
+        }
+      ),
+      'power': (
+        Icons.power_settings_new_rounded,
+        'Power Menu',
+        c.danger,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Power Menu');
+          await NativeBridge.showPowerMenu();
+          _refreshDashboard();
+        }
+      ),
+      'awake': (
+        _isAwake ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
+        'Keep Awake',
+        c.mint,
+        _isAwake,
+        () async {
+          await SmartModeController.recordToolUsage('Keep Awake');
+          final next = !_isAwake;
+          await NativeBridge.setKeepScreenOn(next);
+          if (mounted) setState(() => _isAwake = next);
+          _refreshDashboard();
+        }
+      ),
+    };
+
+    final visible = _favoriteActions.where((id) => definitions.containsKey(id)).toList();
+    if (visible.isEmpty) {
+      return EmptyState(
+        icon: Icons.grid_view_rounded,
+        title: 'No Quick Actions Selected',
+        message: 'Tap Customize to add your favorite device controls here.',
+        actionLabel: 'Customize',
+        onAction: _customizeQuickActions,
+      );
+    }
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: visible.length,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        mainAxisSpacing: 10,
+        crossAxisSpacing: 10,
+        childAspectRatio: 1.08,
+      ),
+      itemBuilder: (_, idx) {
+        final item = definitions[visible[idx]]!;
+        return QuickActionButton(
+          icon: item.$1,
+          label: item.$2,
+          accentColor: item.$3,
+          isActive: item.$4,
+          onTap: item.$5,
+        );
+      },
+    );
+  }
+
+  Future<void> _customizeQuickActions() async {
+    final labels = {
+      'lock': 'Lock Screen',
+      'screenshot': 'Screenshot',
+      'torch': 'Flashlight',
+      'volume': 'Volume Panel',
+      'power': 'Power Menu',
+      'awake': 'Keep Screen Awake',
+    };
+    final selected = Set<String>.from(_favoriteActions);
+    final c = AppTheme.of(context);
+
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Customize Quick Actions',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary)),
+              const SizedBox(height: 10),
+              ...SmartModeController.allQuickActionIds.map((id) {
+                return CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(labels[id] ?? id),
+                  value: selected.contains(id),
+                  onChanged: (v) {
+                    setModal(() {
+                      if (v == true) {
+                        selected.add(id);
+                      } else {
+                        selected.remove(id);
+                      }
+                    });
+                  },
+                );
+              }),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: c.mint, foregroundColor: const Color(0xFF062018)),
+                  onPressed: () async {
+                    final ordered = SmartModeController.allQuickActionIds.where(selected.contains).toList();
+                    await SmartModeController.saveFavoriteActions(ordered);
+                    if (mounted) setState(() => _favoriteActions = ordered);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('Save Favorites', style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _overviewMiniCard({
+    required ModeMintColors c,
+    required IconData icon,
+    required Color color,
+    required String value,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return DashboardCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 10),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: c.textPrimary,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: TextStyle(fontSize: 11.5, color: c.textSecondary), overflow: TextOverflow.ellipsis),
+        ],
       ),
     );
   }

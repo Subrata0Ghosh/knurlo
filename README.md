@@ -1,16 +1,14 @@
-# button_assistant
+# ModeMint
 
-A new Flutter project.
+**Your phone. Your rules.**
 
-## Getting Started
+ModeMint is an all-in-one Android utility application combining device controls, virtual hardware buttons, payment-mode privacy, short-video blocking, scheduled app blocking, automatic wallpaper, battery utilities, and digital wellbeing.
 
-This project is a starting point for a Flutter application.
+## Core Features
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- **Device Controls & Floating Assistant**: Virtual Lock Screen, Power Menu, Screenshot, and Volume keys with Left/Right edge and Mobile Nav Bar placement (`nav_left`, `nav_center`, `nav_right`), landscape auto-hide, idle edge docking, double-tap lock, and swipe volume.
+- **Payment Shield**: Automatically detaches floating overlays (and optionally pauses Accessibility) when PhonePe, Paytm, Google Pay, BHIM, or banking apps open.
+- **Smart Modes**: Study, Work, Sleep, Travel, Payment, and Custom profiles wired to real native actions with explicit permission status checks.
+- **Focus & App Blocking**: Pomodoro focus timer, Short-Video & Reels Guard (YouTube Shorts only, Instagram Reels only, Facebook Reels, Snapchat Spotlight, TikTok/Moj/Josh, custom apps), Scheduled App Blocker, daily & 7-day usage insights.
+- **Auto Wallpaper**: Shuffle from Gallery or an entire folder, or set Day-Wise wallpapers (Monday–Sunday) for Home, Lock, or Both.
+- **Power Tools & Diagnostics**: Flashlight, Keep Screen Awake, Extra Dim filter, Multi-Channel Volume Mixer, Ringer Profiles, Motion Shake Gestures, Charging Alerts, Device Diagnostics, Home-Screen Widget, Quick Settings Tiles, and Local Backup & Restore.

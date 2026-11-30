@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Button Assistant</string>
-    <string name="accessibility_service_label">Button Assistant Key Helper</string>
-    <string name="accessibility_service_description">Used for virtual Lock/Power/Screenshot keys, hiding overlays during PhonePe/Paytm/banking payments, scheduled app blocking, and YouTube Shorts limits. Never reads or stores personal data or payment screens.</string>
-    
-    <string name="notification_channel_name">Button Controls</string>
-    <string name="notification_channel_desc">Persistent quick access controls for Volume and Power buttons</string>
-    <string name="notification_title">Button Assistant Active</string>
-    <string name="notification_text">Quick controls for Volume and Power</string>
+    <string name="app_name">ModeMint</string>
+    <string name="accessibility_service_label">ModeMint Device Control &amp; Focus Helper</string>
+    <string name="accessibility_service_description">Used for virtual Lock/Power/Screenshot keys, hiding overlays during PhonePe/Paytm/banking payments, scheduled app blocking, and short-video limits. Never reads or transmits personal data or payment screens.</string>
+
+    <string name="notification_channel_name">ModeMint Controls</string>
+    <string name="notification_channel_desc">Persistent quick access controls for Volume, Power, and Payment Safe Mode</string>
+    <string name="notification_title">ModeMint Active</string>
+    <string name="notification_text">Quick device controls and focus protection</string>
 
     <string name="action_vol_down">Vol -</string>
     <string name="action_vol_up">Vol +</string>
@@ -18,4 +18,5 @@
     <string name="tile_lock_label">Lock Screen</string>
     <string name="tile_power_label">Power Menu</string>
     <string name="tile_volume_label">Volume Panel</string>
+    <string name="widget_name">ModeMint Quick Controls</string>
 </resources>

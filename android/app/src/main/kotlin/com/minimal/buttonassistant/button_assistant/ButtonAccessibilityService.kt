@@ -57,6 +57,7 @@ class ButtonAccessibilityService : AccessibilityService() {
     private var isInPaymentApp = false
     private var lastNonTransientPackage: String = ""
     private var lastBlockedLaunchMs: Long = 0L
+    private var lastWebsiteScanMs: Long = 0L
 
     // Short-Video tracking state
     private var wasInShortFeed = false
@@ -137,7 +138,18 @@ class ButtonAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. ALL-APP SHORT-VIDEO BLOCKER & DAILY LIMIT
+        // 3. WEBSITE BLOCKER (Only specific specified websites in mobile browsers)
+        if ((event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) &&
+            AppShieldConfig.isBrowserPackage(pkg) &&
+            AppShieldConfig.isWebsiteBlockerCurrentlyActive(this)
+        ) {
+            if (handleBrowserWebsiteBlock()) {
+                return
+            }
+        }
+
+        // 4. ALL-APP SHORT-VIDEO BLOCKER & DAILY LIMIT
         handleShortVideoEvent(pkg, event)
     }
 
@@ -308,6 +320,78 @@ class ButtonAccessibilityService : AccessibilityService() {
             }
             wasInShortFeed = true
         }
+    }
+
+    private fun handleBrowserWebsiteBlock(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastWebsiteScanMs < 240L) return false
+        lastWebsiteScanMs = now
+
+        val root = try {
+            rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        } ?: return false
+
+        val urlText = findBrowserUrlText(root) ?: return false
+        val matchedRule = AppShieldConfig.findMatchingBlockedWebsite(this, urlText) ?: return false
+
+        if (now - lastBlockedLaunchMs > 1200L) {
+            lastBlockedLaunchMs = now
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            launchBlockedScreen(
+                badge = "WEBSITE BLOCKER",
+                title = "$matchedRule Blocked",
+                subtitle = "This specific website is restricted by ModeMint.\nOther websites and study browsing remain accessible.",
+                isShorts = false
+            )
+        }
+        return true
+    }
+
+    private fun findBrowserUrlText(root: AccessibilityNodeInfo): String? {
+        val urlBarTokens = listOf(
+            "url_bar",
+            "location_bar",
+            "omnibox",
+            "url_view",
+            "address_bar",
+            "search_box_text",
+            "url_edit",
+            "toolbar_url",
+            "input_url"
+        )
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        val maxNodes = 70
+
+        while (queue.isNotEmpty() && visited < maxNodes) {
+            val node = queue.removeFirst()
+            visited++
+            val viewId = node.viewIdResourceName?.lowercase() ?: ""
+            if (viewId.isNotEmpty() && urlBarTokens.any { viewId.contains(it) }) {
+                // Skip if user is actively typing inside the URL bar so mid-keystroke isn't interrupted
+                if (!node.isFocused) {
+                    val txt = node.text?.toString()?.trim()
+                    if (!txt.isNullOrEmpty() && txt.contains(".") && !txt.any { it.isWhitespace() }) {
+                        return txt
+                    }
+                    val desc = node.contentDescription?.toString()?.trim()
+                    if (!desc.isNullOrEmpty() && desc.contains(".") && !desc.any { it.isWhitespace() }) {
+                        return desc
+                    }
+                }
+            }
+            val count = node.childCount
+            for (i in 0 until count) {
+                val child = node.getChild(i)
+                if (child != null) {
+                    queue.add(child)
+                }
+            }
+        }
+        return null
     }
 
     private fun hasNodeMatching(viewIdTokens: List<String>): Boolean {

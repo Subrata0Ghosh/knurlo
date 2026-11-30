@@ -1,73 +1,75 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../widgets/modemint_components.dart';
 
 class HelpFullscreenGuide extends StatelessWidget {
   const HelpFullscreenGuide({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final c = AppTheme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Fullscreen & Gaming Guide'),
+      appBar: const ModeMintAppBar(
+        title: 'Fullscreen & Gaming Guide',
+        subtitle: 'Zero-distraction overlay safeguards',
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         children: [
-          _buildHeroBanner(),
-          const SizedBox(height: 20),
+          _buildHeroBanner(c),
+          const SizedBox(height: 18),
           _buildTipCard(
+            c: c,
             icon: Icons.screen_rotation_rounded,
-            iconColor: AppTheme.primaryVolume,
+            iconColor: c.mint,
             title: '1. Landscape Shield (Auto-Hide)',
             description:
-                'When you rotate your device to watch YouTube, Netflix, or play games in landscape mode, the floating button automatically vanishes completely. It returns automatically when you rotate back to portrait.',
+                'When you rotate your device to watch videos or play games in landscape mode, the floating pill automatically hides and returns in portrait.',
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _buildTipCard(
+            c: c,
             icon: Icons.border_right_rounded,
-            iconColor: AppTheme.accentSuccess,
+            iconColor: c.teal,
             title: '2. Smart Edge Docking (Idle Notch)',
             description:
-                'In portrait mode, after 3.5 seconds of inactivity, the pill shrinks to a tiny sliver docked against the bezel with ultra-low opacity (20%). It takes zero usable space and prevents accidental touches.',
+                'In portrait mode, after 3.5 seconds of inactivity, the pill tucks discreetly against the bezel or nav bar with low opacity.',
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _buildTipCard(
+            c: c,
             icon: Icons.notifications_active_rounded,
-            iconColor: AppTheme.primaryPower,
+            iconColor: c.danger,
             title: '3. Fullscreen Notification Controls',
             description:
-                'Fullscreen games and video players naturally hide notifications. When you need to change volume or lock screen while watching video, swipe down the notification bar for 1 second, tap the button, and release!',
+                'Pull down the notification shade anytime during fullscreen games to adjust volume, lock screen, or trigger Pay Safe.',
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _buildTipCard(
+            c: c,
             icon: Icons.dashboard_customize_rounded,
-            iconColor: AppTheme.accentWarning,
-            title: '4. Quick Settings Tiles',
+            iconColor: c.warning,
+            title: '4. Quick Settings Tiles & Widget',
             description:
-                'You can add native "Lock Screen", "Power Menu", and "Volume Panel" tiles directly into your Android notification drawer for 1-tap hardware button replacements anytime.',
+                'Add ModeMint Lock Screen, Power Menu, and Volume Panel Quick Settings tiles or the home-screen widget for 1-tap access.',
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           _buildTipCard(
+            c: c,
             icon: Icons.snooze_rounded,
-            iconColor: AppTheme.textSecondary,
+            iconColor: c.textSecondary,
             title: '5. Quick Snooze for 30 Minutes',
             description:
-                'Before watching a 2-hour movie or entering a tournament match, tap the floating pill and press "Hide 30 min". It temporarily suspends the overlay so you have complete peace of mind.',
+                'Tap the floating pill and select "Hide 30m" to temporarily suspend the overlay during movies or matches.',
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 24),
         ],
       ),
     );
   }
 
-  Widget _buildHeroBanner() {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.border),
-      ),
+  Widget _buildHeroBanner(ModeMintColors c) {
+    return DashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -76,49 +78,30 @@ class HelpFullscreenGuide extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppTheme.primaryVolumeGlow,
+                  color: c.mint.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
-                  Icons.sports_esports_rounded,
-                  color: AppTheme.primaryVolume,
-                  size: 26,
-                ),
+                child: Icon(Icons.sports_esports_rounded, color: c.mint, size: 24),
               ),
               const SizedBox(width: 14),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Zero-Distraction Design',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Engineered to stay out of your way',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.textSecondary,
-                      ),
-                    ),
+                    Text('Zero-Distraction Design',
+                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    const SizedBox(height: 2),
+                    Text('Engineered to stay out of your way',
+                        style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          const Text(
-            'Traditional floating buttons ruin gaming controls and cover video subtitles. Button Assistant uses multi-stage auto-docking and landscape detection so you never suffer accidental touches.',
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.45,
-              color: AppTheme.textSecondary,
-            ),
+          const SizedBox(height: 12),
+          Text(
+            'ModeMint uses multi-stage auto-docking, Payment Shield, and landscape detection so floating controls never obstruct games, videos, or UPI apps.',
+            style: TextStyle(fontSize: 13, height: 1.45, color: c.textSecondary),
           ),
         ],
       ),
@@ -126,25 +109,20 @@ class HelpFullscreenGuide extends StatelessWidget {
   }
 
   Widget _buildTipCard({
+    required ModeMintColors c,
     required IconData icon,
     required Color iconColor,
     required String title,
     required String description,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.border),
-      ),
+    return DashboardCard(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.15),
+              color: iconColor.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: iconColor, size: 22),
@@ -154,23 +132,9 @@ class HelpFullscreenGuide extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  description,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    color: AppTheme.textSecondary,
-                  ),
-                ),
+                Text(title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                const SizedBox(height: 5),
+                Text(description, style: TextStyle(fontSize: 12.5, height: 1.4, color: c.textSecondary)),
               ],
             ),
           ),

@@ -2,16 +2,21 @@ package com.minimal.buttonassistant.button_assistant
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
-import android.content.pm.ServiceInfo
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -24,6 +29,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
 import kotlin.math.abs
 
 /**
@@ -53,6 +59,14 @@ class FloatingOverlayService : Service() {
         const val KEY_SWIPE_VOLUME = "swipe_volume"
         const val KEY_EXTRA_DIM_ENABLED = "extra_dim_enabled"
         const val KEY_EXTRA_DIM_OPACITY = "extra_dim_opacity"
+        const val KEY_PAD_SHOW_LOCK = "pad_show_lock"
+        const val KEY_PAD_SHOW_POWER = "pad_show_power"
+        const val KEY_PAD_SHOW_VOLUME = "pad_show_volume"
+        const val KEY_PAD_SHOW_SCREENSHOT = "pad_show_screenshot"
+        const val KEY_PAD_SHOW_PAYSAFE = "pad_show_paysafe"
+        const val KEY_PAD_SHOW_HIDE = "pad_show_hide"
+        const val KEY_CHARGING_ALERT_ENABLED = "charging_alert_enabled"
+        const val KEY_CHARGING_ALERT_TARGET = "charging_alert_target"
 
         @Volatile
         var isServiceRunning = false
@@ -103,6 +117,32 @@ class FloatingOverlayService : Service() {
     private var isDocked = false
     private var isTemporarilyHidden = false
     private var isPaymentShieldActive = false
+    private var lastChargingNotifiedLevel = -1
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent == null) return
+            if (!prefs.getBoolean(KEY_CHARGING_ALERT_ENABLED, false)) return
+
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            if (!isCharging) {
+                lastChargingNotifiedLevel = -1
+                return
+            }
+
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else return
+            val target = prefs.getInt(KEY_CHARGING_ALERT_TARGET, 90).coerceIn(50, 100)
+
+            if (pct >= target && lastChargingNotifiedLevel != target) {
+                lastChargingNotifiedLevel = target
+                showChargingAlertNotification(pct)
+            }
+        }
+    }
 
     private val idleTimeoutRunnable = Runnable {
         dockToEdge()
@@ -111,6 +151,10 @@ class FloatingOverlayService : Service() {
     private val manualPauseExpireRunnable = Runnable {
         prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, 0L).apply()
         refreshOverlaysForCurrentState()
+        try {
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -141,6 +185,10 @@ class FloatingOverlayService : Service() {
         }
 
         refreshOverlaysForCurrentState()
+        try {
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -346,21 +394,21 @@ class FloatingOverlayService : Service() {
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpToPx(18).toFloat()
-            setColor(Color.parseColor("#EE111827"))
-            setStroke(dpToPx(1), Color.parseColor("#5538BDF8"))
+            setColor(Color.parseColor("#EE091326"))
+            setStroke(dpToPx(1), Color.parseColor("#6635DDAA"))
         }
         frame.background = bg
 
         val powerIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_power)
-            setColorFilter(Color.parseColor("#F43F5E"))
+            setColorFilter(Color.parseColor("#20BFC6"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(15), dpToPx(15))
         }
 
         val dot = View(this).apply {
             val dotBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#94A3B8"))
+                setColor(Color.parseColor("#9BAAC0"))
             }
             background = dotBg
             layoutParams = LinearLayout.LayoutParams(dpToPx(3), dpToPx(3)).apply {
@@ -376,7 +424,7 @@ class FloatingOverlayService : Service() {
 
         val volIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_vol_up)
-            setColorFilter(Color.parseColor("#38BDF8"))
+            setColorFilter(Color.parseColor("#35DDAA"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(15), dpToPx(15))
         }
 
@@ -652,9 +700,9 @@ class FloatingOverlayService : Service() {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpToPx(22).toFloat()
-                setColor(Color.parseColor("#F5111827"))
-                setStroke(dpToPx(1), Color.parseColor("#334155"))
+                cornerRadius = dpToPx(20).toFloat()
+                setColor(Color.parseColor("#F5111D30"))
+                setStroke(dpToPx(1), Color.parseColor("#24344E"))
             }
             setPadding(dpToPx(14), dpToPx(14), dpToPx(14), dpToPx(14))
             elevation = dpToPx(12).toFloat()
@@ -694,14 +742,14 @@ class FloatingOverlayService : Service() {
             setPadding(dpToPx(4), 0, dpToPx(4), dpToPx(10))
         }
         val headerTitle = TextView(this).apply {
-            text = "Quick Controls"
+            text = "ModeMint Controls"
             textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#9BAAC0"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f)
         }
         val closeBtn = ImageView(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.parseColor("#94A3B8"))
+            setColorFilter(Color.parseColor("#9BAAC0"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(18), dpToPx(18))
             setOnClickListener { collapseActionPanel() }
         }
@@ -709,119 +757,139 @@ class FloatingOverlayService : Service() {
         headerRow.addView(closeBtn)
         card.addView(headerRow)
 
-        // Row 1: Lock & Power Menu
-        val powerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dpToPx(2), 0, dpToPx(8))
-        }
-        powerRow.addView(
-            createActionButton(
-                iconRes = R.drawable.ic_lock,
-                label = "Lock Screen",
-                accentColor = Color.parseColor("#38BDF8"),
-                bgColor = Color.parseColor("#1E293B")
-            ) {
-                collapseActionPanel()
-                NotificationActionReceiver.triggerHapticFeedback(this)
-                ButtonAccessibilityService.instance?.lockScreen()
-            }
-        )
-        powerRow.addView(
-            createActionButton(
-                iconRes = R.drawable.ic_power,
-                label = "Power Menu",
-                accentColor = Color.parseColor("#F43F5E"),
-                bgColor = Color.parseColor("#2E1B28")
-            ) {
-                collapseActionPanel()
-                NotificationActionReceiver.triggerHapticFeedback(this)
-                ButtonAccessibilityService.instance?.showPowerMenu()
-            }
-        )
-        card.addView(powerRow)
+        val showLock = prefs.getBoolean(KEY_PAD_SHOW_LOCK, true)
+        val showPower = prefs.getBoolean(KEY_PAD_SHOW_POWER, true)
+        val showVol = prefs.getBoolean(KEY_PAD_SHOW_VOLUME, true)
+        val showShot = prefs.getBoolean(KEY_PAD_SHOW_SCREENSHOT, true)
+        val showPaySafe = prefs.getBoolean(KEY_PAD_SHOW_PAYSAFE, true)
+        val showHide = prefs.getBoolean(KEY_PAD_SHOW_HIDE, true)
 
-        // Row 2: Volume
-        val volRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dpToPx(2), 0, dpToPx(8))
+        if (showLock || showPower) {
+            val powerRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dpToPx(2), 0, dpToPx(8))
+            }
+            if (showLock) {
+                powerRow.addView(
+                    createActionButton(
+                        iconRes = R.drawable.ic_lock,
+                        label = "Lock Screen",
+                        accentColor = Color.parseColor("#35DDAA"),
+                        bgColor = Color.parseColor("#18243A")
+                    ) {
+                        collapseActionPanel()
+                        NotificationActionReceiver.triggerHapticFeedback(this)
+                        ButtonAccessibilityService.instance?.lockScreen()
+                    }
+                )
+            }
+            if (showPower) {
+                powerRow.addView(
+                    createActionButton(
+                        iconRes = R.drawable.ic_power,
+                        label = "Power Menu",
+                        accentColor = Color.parseColor("#E05260"),
+                        bgColor = Color.parseColor("#2A1B2A")
+                    ) {
+                        collapseActionPanel()
+                        NotificationActionReceiver.triggerHapticFeedback(this)
+                        ButtonAccessibilityService.instance?.showPowerMenu()
+                    }
+                )
+            }
+            card.addView(powerRow)
         }
-        volRow.addView(
-            createActionButton(
-                iconRes = R.drawable.ic_vol_down,
-                label = "Vol -",
-                accentColor = Color.parseColor("#38BDF8"),
-                bgColor = Color.parseColor("#1E293B")
-            ) {
-                adjustVolumeStep(raise = false)
-            }
-        )
-        volRow.addView(
-            createActionButton(
-                iconRes = R.drawable.ic_vol_up,
-                label = "Vol +",
-                accentColor = Color.parseColor("#38BDF8"),
-                bgColor = Color.parseColor("#1E293B")
-            ) {
-                adjustVolumeStep(raise = true)
-            }
-        )
-        volRow.addView(
-            createActionButton(
-                iconRes = R.drawable.ic_vol_mute,
-                label = "Mute",
-                accentColor = Color.parseColor("#F59E0B"),
-                bgColor = Color.parseColor("#2B251A")
-            ) {
-                NotificationActionReceiver.triggerHapticFeedback(this)
-                audioManager.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
-            }
-        )
-        card.addView(volRow)
 
-        // Row 3: Screenshot, Pay Safe (5m), Hide 30m
-        val utilityRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dpToPx(2), 0, dpToPx(2))
+        if (showVol) {
+            val volRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dpToPx(2), 0, dpToPx(8))
+            }
+            volRow.addView(
+                createActionButton(
+                    iconRes = R.drawable.ic_vol_down,
+                    label = "Vol -",
+                    accentColor = Color.parseColor("#20BFC6"),
+                    bgColor = Color.parseColor("#18243A")
+                ) {
+                    adjustVolumeStep(raise = false)
+                }
+            )
+            volRow.addView(
+                createActionButton(
+                    iconRes = R.drawable.ic_vol_up,
+                    label = "Vol +",
+                    accentColor = Color.parseColor("#35DDAA"),
+                    bgColor = Color.parseColor("#18243A")
+                ) {
+                    adjustVolumeStep(raise = true)
+                }
+            )
+            volRow.addView(
+                createActionButton(
+                    iconRes = R.drawable.ic_vol_mute,
+                    label = "Mute",
+                    accentColor = Color.parseColor("#F59E0B"),
+                    bgColor = Color.parseColor("#28231A")
+                ) {
+                    NotificationActionReceiver.triggerHapticFeedback(this)
+                    audioManager.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+                }
+            )
+            card.addView(volRow)
         }
-        utilityRow.addView(
-            createActionButton(
-                iconRes = R.drawable.ic_screenshot,
-                label = "Shot",
-                accentColor = Color.parseColor("#10B981"),
-                bgColor = Color.parseColor("#162E28")
-            ) {
-                collapseActionPanel()
-                NotificationActionReceiver.triggerHapticFeedback(this)
-                ButtonAccessibilityService.instance?.takeScreenshot()
+
+        if (showShot || showPaySafe || showHide) {
+            val utilityRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                setPadding(0, dpToPx(2), 0, dpToPx(2))
             }
-        )
-        utilityRow.addView(
-            createActionButton(
-                iconRes = android.R.drawable.ic_lock_idle_lock,
-                label = "Pay Safe",
-                accentColor = Color.parseColor("#38BDF8"),
-                bgColor = Color.parseColor("#162A38")
-            ) {
-                collapseActionPanel()
-                pauseForPayment(5)
+            if (showShot) {
+                utilityRow.addView(
+                    createActionButton(
+                        iconRes = R.drawable.ic_screenshot,
+                        label = "Shot",
+                        accentColor = Color.parseColor("#35DDAA"),
+                        bgColor = Color.parseColor("#152D2C")
+                    ) {
+                        collapseActionPanel()
+                        NotificationActionReceiver.triggerHapticFeedback(this)
+                        ButtonAccessibilityService.instance?.takeScreenshot()
+                    }
+                )
             }
-        )
-        utilityRow.addView(
-            createActionButton(
-                iconRes = android.R.drawable.ic_lock_power_off,
-                label = "Hide 30m",
-                accentColor = Color.parseColor("#94A3B8"),
-                bgColor = Color.parseColor("#1E293B")
-            ) {
-                collapseActionPanel()
-                hideOverlayTemporarily()
-                handler.postDelayed({ restoreOverlay() }, 30 * 60 * 1000L)
+            if (showPaySafe) {
+                utilityRow.addView(
+                    createActionButton(
+                        iconRes = android.R.drawable.ic_lock_idle_lock,
+                        label = "Pay Safe",
+                        accentColor = Color.parseColor("#20BFC6"),
+                        bgColor = Color.parseColor("#142838")
+                    ) {
+                        collapseActionPanel()
+                        pauseForPayment(5)
+                    }
+                )
             }
-        )
-        card.addView(utilityRow)
+            if (showHide) {
+                utilityRow.addView(
+                    createActionButton(
+                        iconRes = android.R.drawable.ic_lock_power_off,
+                        label = "Hide 30m",
+                        accentColor = Color.parseColor("#9BAAC0"),
+                        bgColor = Color.parseColor("#18243A")
+                    ) {
+                        collapseActionPanel()
+                        hideOverlayTemporarily()
+                        handler.postDelayed({ restoreOverlay() }, 30 * 60 * 1000L)
+                    }
+                )
+            }
+            card.addView(utilityRow)
+        }
 
         root.addView(card)
         return root
@@ -966,10 +1034,37 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private fun showChargingAlertNotification(levelPct: Int) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val chId = "modemint_charging_alerts"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    chId,
+                    "Charging Alerts",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+                nm.createNotificationChannel(channel)
+            }
+            val notif = NotificationCompat.Builder(this, chId)
+                .setSmallIcon(R.drawable.ic_stat_button)
+                .setContentTitle("ModeMint • Battery at $levelPct%")
+                .setContentText("Your charging target ($levelPct%) has been reached.")
+                .setAutoCancel(true)
+                .build()
+            nm.notify(1003, notif)
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onDestroy() {
         isServiceRunning = false
         if (instance == this) {
             instance = null
+        }
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (_: Exception) {
         }
         handler.removeCallbacksAndMessages(null)
         collapseActionPanel()

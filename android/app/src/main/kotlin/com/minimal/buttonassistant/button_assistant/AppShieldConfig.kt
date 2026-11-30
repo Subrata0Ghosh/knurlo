@@ -25,6 +25,10 @@ object AppShieldConfig {
     const val KEY_BLOCKER_PACKAGES = "blocker_packages"
     const val KEY_BLOCKER_SCHEDULES = "blocker_schedules"
 
+    const val KEY_WEB_BLOCKER_ENABLED = "website_blocker_enabled"
+    const val KEY_WEB_BLOCKER_FOLLOW_SCHEDULE = "website_blocker_follow_schedule"
+    const val KEY_BLOCKED_WEBSITES = "blocked_websites"
+
     const val KEY_SHORTS_MODE = "yt_shorts_mode" // "off", "block", "limit"
     const val KEY_SHORTS_DAILY_LIMIT = "yt_shorts_daily_limit"
     const val KEY_SHORTS_DATE = "yt_shorts_date"
@@ -136,6 +140,35 @@ object AppShieldConfig {
         "com.android.permissioncontroller"
     )
 
+    val BROWSER_PACKAGES = setOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.brave.browser",
+        "com.microsoft.emmx",
+        "org.mozilla.firefox",
+        "org.mozilla.focus",
+        "com.sec.android.app.sbrowser",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.opera.gx",
+        "com.duckduckgo.mobile.android",
+        "com.vivaldi.browser",
+        "com.kiwibrowser.browser",
+        "com.UCMobile.intl",
+        "com.mi.globalbrowser",
+        "com.heytap.browser",
+        "com.coloros.browser"
+    )
+
+    fun isBrowserPackage(packageName: String): Boolean {
+        if (packageName.isBlank()) return false
+        if (BROWSER_PACKAGES.contains(packageName)) return true
+        val lower = packageName.lowercase(Locale.US)
+        return lower.contains("browser") || lower.contains("chrome") || lower.contains("firefox")
+    }
+
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -223,6 +256,10 @@ object AppShieldConfig {
             return "Always-On Strict Block"
         }
 
+        return findActiveScheduleLabel(context)
+    }
+
+    fun findActiveScheduleLabel(context: Context): String? {
         val cal = Calendar.getInstance()
         val nowMinutes = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val calDay = cal.get(Calendar.DAY_OF_WEEK)
@@ -248,6 +285,83 @@ object AppShieldConfig {
                 if (inEveningPart || inMorningPart) {
                     return "${s.name} (${formatMinutes(s.startMinutes)} – ${formatMinutes(s.endMinutes)})"
                 }
+            }
+        }
+        return null
+    }
+
+    fun getBlockedWebsites(context: Context): Set<String> {
+        return try {
+            val raw = prefs(context).getStringSet(KEY_BLOCKED_WEBSITES, emptySet()) ?: emptySet()
+            raw.mapNotNull {
+                val norm = normalizeWebsiteRule(it)
+                if (norm.isNotEmpty()) norm else null
+            }.toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun isWebsiteBlockerCurrentlyActive(context: Context): Boolean {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_WEB_BLOCKER_ENABLED, false)) return false
+        if (getBlockedWebsites(context).isEmpty()) return false
+        if (p.getBoolean(KEY_WEB_BLOCKER_FOLLOW_SCHEDULE, false)) {
+            return p.getBoolean(KEY_BLOCKER_STRICT_NOW, false) || findActiveScheduleLabel(context) != null
+        }
+        return true
+    }
+
+    fun normalizeWebsiteRule(raw: String): String {
+        var s = raw.trim().lowercase(Locale.US)
+        if (s.isEmpty() || s.contains(" ")) return ""
+        if (s.startsWith("http://")) s = s.removePrefix("http://")
+        if (s.startsWith("https://")) s = s.removePrefix("https://")
+        if (s.startsWith("www.")) s = s.removePrefix("www.")
+        s = s.substringBefore('#').substringBefore('?')
+        while (s.endsWith("/")) {
+            s = s.dropLast(1)
+        }
+        if (!s.contains(".")) return ""
+        return s
+    }
+
+    private fun extractHostAndPath(candidate: String): Pair<String, String>? {
+        var s = candidate.trim().lowercase(Locale.US)
+        if (s.isEmpty() || s.any { it.isWhitespace() }) return null
+        if (s.startsWith("about:") || s.startsWith("chrome:") || s.startsWith("javascript:") || s.startsWith("data:")) {
+            return null
+        }
+        if (s.startsWith("http://")) s = s.removePrefix("http://")
+        if (s.startsWith("https://")) s = s.removePrefix("https://")
+        val withoutQuery = s.substringBefore('#').substringBefore('?')
+        val slashIdx = withoutQuery.indexOf('/')
+        val hostRaw = if (slashIdx >= 0) withoutQuery.substring(0, slashIdx) else withoutQuery
+        val pathRaw = if (slashIdx >= 0) withoutQuery.substring(slashIdx) else ""
+        val host = hostRaw.substringBefore(':').removePrefix("www.")
+        if (!host.contains(".") || host.startsWith(".") || host.endsWith(".")) return null
+        return Pair(host, pathRaw)
+    }
+
+    fun findMatchingBlockedWebsite(context: Context, candidateUrl: String): String? {
+        val parsed = extractHostAndPath(candidateUrl) ?: return null
+        val candHost = parsed.first
+        val candPath = parsed.second
+        val rules = getBlockedWebsites(context)
+        if (rules.isEmpty()) return null
+
+        for (rule in rules) {
+            val slashIdx = rule.indexOf('/')
+            val ruleHost = if (slashIdx >= 0) rule.substring(0, slashIdx) else rule
+            val rulePath = if (slashIdx >= 0) rule.substring(slashIdx) else ""
+            val hostMatches = candHost == ruleHost || candHost.endsWith(".$ruleHost")
+            if (!hostMatches) continue
+
+            if (rulePath.isEmpty()) {
+                return rule
+            }
+            if (candPath == rulePath || candPath.startsWith("$rulePath/") || candPath.startsWith("$rulePath?")) {
+                return rule
             }
         }
         return null

@@ -89,7 +89,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 } else {
                     Toast.makeText(
                         context,
-                        "Please enable Button Assistant in Accessibility Settings to lock screen",
+                        "Please enable ModeMint in Accessibility Settings to lock screen",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -101,7 +101,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 } else {
                     Toast.makeText(
                         context,
-                        "Please enable Button Assistant in Accessibility Settings for Power Menu",
+                        "Please enable ModeMint in Accessibility Settings for Power Menu",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -113,7 +113,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 } else {
                     Toast.makeText(
                         context,
-                        "Please enable Button Assistant in Accessibility Settings for Screenshot",
+                        "Please enable ModeMint in Accessibility Settings for Screenshot",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -131,7 +131,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             ACTION_RESUME_FROM_PAYMENT -> {
                 FloatingOverlayService.instance?.resumeFromPayment()
-                Toast.makeText(context, "Button Assistant overlays resumed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "ModeMint overlays resumed", Toast.LENGTH_SHORT).show()
             }
         }
     }

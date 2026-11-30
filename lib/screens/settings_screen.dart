@@ -1,0 +1,432 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/app_settings.dart';
+import '../models/smart_mode.dart';
+import '../services/native_bridge.dart';
+import '../theme/app_theme.dart';
+import '../widgets/modemint_components.dart';
+import 'help_fullscreen_guide.dart';
+import 'permission_centre_screen.dart';
+import 'onboarding_screen.dart';
+
+class SettingsScreen extends StatefulWidget {
+  final ThemeController themeController;
+
+  const SettingsScreen({super.key, required this.themeController});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _chargingAlertEnabled = false;
+  int _chargingTargetLevel = 90;
+  Map<String, bool> _padConfig = {
+    'showLock': true,
+    'showPower': true,
+    'showVolume': true,
+    'showScreenshot': true,
+    'showPaySafe': true,
+    'showHide': true,
+  };
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final charging = await NativeBridge.getChargingAlertConfig();
+    final pad = await NativeBridge.getControlPadConfig();
+    if (mounted) {
+      setState(() {
+        _chargingAlertEnabled = (charging['enabled'] as bool?) ?? false;
+        _chargingTargetLevel = (charging['targetLevel'] as int?) ?? 90;
+        _padConfig = pad;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _exportBackup() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final shorts = await NativeBridge.getShortsConfig();
+      final blocker = await NativeBridge.getAppBlockerConfig();
+      final payment = await NativeBridge.getPaymentShieldConfig();
+      final wp = await NativeBridge.getWallpaperConfig();
+      final favorites = await SmartModeController.getFavoriteActions();
+      final customMode = await SmartModeController.getCustomModeConfig();
+
+      final backup = {
+        'app': 'ModeMint',
+        'version': 1,
+        'exportedAt': DateTime.now().toIso8601String(),
+        'theme': widget.themeController.mode.name,
+        'favoriteActions': favorites,
+        'customMode': customMode,
+        'chargingAlert': {'enabled': _chargingAlertEnabled, 'targetLevel': _chargingTargetLevel},
+        'controlPad': _padConfig,
+        'shorts': shorts,
+        'blocker': blocker,
+        'payment': payment,
+        'wallpaperSettings': {
+          'mode': wp['mode'],
+          'source': wp['source'],
+          'target': wp['target'],
+          'intervalMinutes': wp['intervalMinutes'],
+          'shuffleRandom': wp['shuffleRandom'],
+        },
+        'pillPosition': prefs.getString('pill_position') ?? 'right_edge',
+        'pillSize': prefs.getString('pill_size') ?? 'medium',
+      };
+
+      final ok = await NativeBridge.exportBackupJson(const JsonEncoder.withIndent('  ').convert(backup));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ok ? 'Backup exported cleanly.' : 'Backup export cancelled.')),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not export backup.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importBackup() async {
+    final raw = await NativeBridge.importBackupJson();
+    if (raw == null || raw.isEmpty) return;
+
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      if (data['app'] != 'ModeMint') {
+        throw const FormatException('Not a ModeMint backup');
+      }
+
+      if (data['favoriteActions'] is List) {
+        await SmartModeController.saveFavoriteActions(
+          List<String>.from(data['favoriteActions'] as List),
+        );
+      }
+      if (data['customMode'] is Map) {
+        await SmartModeController.saveCustomModeConfig(
+          Map<String, dynamic>.from(data['customMode'] as Map),
+        );
+      }
+      if (data['controlPad'] is Map) {
+        final pad = (data['controlPad'] as Map).map((k, v) => MapEntry(k.toString(), v == true));
+        await NativeBridge.saveControlPadConfig(pad);
+        setState(() => _padConfig = pad);
+      }
+      if (data['chargingAlert'] is Map) {
+        final ca = data['chargingAlert'] as Map;
+        final en = ca['enabled'] == true;
+        final lvl = (ca['targetLevel'] as num?)?.toInt() ?? 90;
+        await NativeBridge.saveChargingAlertConfig(enabled: en, targetLevel: lvl);
+        setState(() {
+          _chargingAlertEnabled = en;
+          _chargingTargetLevel = lvl;
+        });
+      }
+      if (data['shorts'] is Map) {
+        final s = data['shorts'] as Map;
+        await NativeBridge.saveShortsConfig(
+          mode: (s['mode'] as String?) ?? 'off',
+          dailyLimit: (s['dailyLimit'] as num?)?.toInt() ?? 10,
+          youtubeShorts: s['youtubeShorts'] != false,
+          instagramReels: s['instagramReels'] != false,
+          facebookReels: s['facebookReels'] != false,
+          snapchatSpotlight: s['snapchatSpotlight'] == true,
+          dedicatedShortApps: s['dedicatedShortApps'] != false,
+          customShortApps: List<String>.from((s['customShortApps'] as List?) ?? []),
+        );
+      }
+      if (data['blocker'] is Map) {
+        final b = data['blocker'] as Map;
+        await NativeBridge.saveAppBlockerConfig(
+          enabled: b['enabled'] == true,
+          strictNow: b['strictNow'] == true,
+          blockedPackages: List<String>.from((b['blockedPackages'] as List?) ?? []),
+          schedules: List<Map<String, dynamic>>.from(
+            ((b['schedules'] as List?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)),
+          ),
+        );
+      }
+      if (data['payment'] is Map) {
+        final p = data['payment'] as Map;
+        await NativeBridge.savePaymentShieldConfig(
+          autoHideOverlay: p['autoHideOverlay'] != false,
+          autoPauseAccessibility: p['autoPauseAccessibility'] == true,
+          customPackages: List<String>.from((p['customPackages'] as List?) ?? []),
+        );
+      }
+
+      final settings = AppSettings();
+      await settings.load();
+      if (data['pillPosition'] is String) settings.pillPosition = data['pillPosition'] as String;
+      if (data['pillSize'] is String) settings.pillSize = data['pillSize'] as String;
+      await settings.saveAndSync();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ModeMint settings restored successfully.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Invalid or unreadable backup file.')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppTheme.of(context);
+
+    return Scaffold(
+      appBar: const ModeMintAppBar(
+        title: 'Settings',
+        subtitle: 'Appearance, backups & integrations',
+      ),
+      body: _loading
+          ? Center(child: CircularProgressIndicator(color: c.mint))
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: [
+                const SectionHeader(title: 'Appearance'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Theme Mode', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<ThemeMode>(
+                          segments: const [
+                            ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined, size: 16), label: Text('Dark')),
+                            ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined, size: 16), label: Text('Light')),
+                            ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_outlined, size: 16), label: Text('Auto')),
+                          ],
+                          selected: {widget.themeController.mode},
+                          onSelectionChanged: (sel) => widget.themeController.setMode(sel.first),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                const SectionHeader(title: 'Customizable Floating Control Pad'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Column(
+                    children: [
+                      _padSwitch('Lock Screen button', 'showLock'),
+                      _padSwitch('Power Menu button', 'showPower'),
+                      _padSwitch('Volume (- / + / Mute) row', 'showVolume'),
+                      _padSwitch('Screenshot button', 'showScreenshot'),
+                      _padSwitch('Pay Safe (5 min) shortcut', 'showPaySafe'),
+                      _padSwitch('Hide 30 min snooze', 'showHide'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                const SectionHeader(title: 'Charging Notification'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('Battery Target Notification',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                        subtitle: Text(
+                          'Notifies while ModeMint service is active when battery reaches $_chargingTargetLevel%.',
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
+                        ),
+                        value: _chargingAlertEnabled,
+                        onChanged: (v) async {
+                          setState(() => _chargingAlertEnabled = v);
+                          await NativeBridge.saveChargingAlertConfig(
+                            enabled: _chargingAlertEnabled,
+                            targetLevel: _chargingTargetLevel,
+                          );
+                        },
+                      ),
+                      if (_chargingAlertEnabled) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          children: [80, 85, 90, 95, 100].map((lvl) {
+                            final selected = _chargingTargetLevel == lvl;
+                            return ChoiceChip(
+                              label: Text('$lvl%'),
+                              selected: selected,
+                              onSelected: (_) async {
+                                setState(() => _chargingTargetLevel = lvl);
+                                await NativeBridge.saveChargingAlertConfig(
+                                  enabled: _chargingAlertEnabled,
+                                  targetLevel: lvl,
+                                );
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                const SectionHeader(title: 'System & Integrations'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Column(
+                    children: [
+                      SettingsTile(
+                        icon: Icons.security_rounded,
+                        title: 'Permission Centre',
+                        subtitle: 'Review permissions & Accessibility disclosure',
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                          );
+                        },
+                      ),
+                      const Divider(),
+                      SettingsTile(
+                        icon: Icons.auto_awesome_outlined,
+                        title: 'Setup Suite (Onboarding)',
+                        subtitle: 'Replay initial permission & feature setup tour',
+                        iconColor: c.violet,
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const OnboardingScreen()),
+                          );
+                        },
+                      ),
+                      const Divider(),
+                      SettingsTile(
+                        icon: Icons.widgets_outlined,
+                        title: 'Home-Screen Widget & Quick Tiles',
+                        subtitle: 'Long-press launcher → Widgets → ModeMint Quick Controls, or add Lock/Power/Volume tiles in Quick Settings.',
+                        iconColor: c.teal,
+                      ),
+                      const Divider(),
+                      SettingsTile(
+                        icon: Icons.sports_esports_outlined,
+                        title: 'Fullscreen & Gaming Guide',
+                        subtitle: 'Landscape auto-hide & edge docking tips',
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const HelpFullscreenGuide()),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                const SectionHeader(title: 'Local Backup & Restore'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: c.mint,
+                            side: BorderSide(color: c.mint.withValues(alpha: 0.45)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: const Icon(Icons.upload_file_rounded, size: 18),
+                          label: const Text('Export JSON', style: TextStyle(fontWeight: FontWeight.w700)),
+                          onPressed: _exportBackup,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: c.teal,
+                            side: BorderSide(color: c.teal.withValues(alpha: 0.45)),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                          label: const Text('Restore JSON', style: TextStyle(fontWeight: FontWeight.w700)),
+                          onPressed: _importBackup,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                const SectionHeader(title: 'About ModeMint'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const ModeMintLogo(size: 40),
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('ModeMint',
+                                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.textPrimary)),
+                              Text('Your phone. Your rules. • v1.0.0',
+                                  style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'All-in-one Android utility combining virtual hardware keys, payment-mode privacy, short-video blocking, scheduled app blocking, automatic wallpaper, battery tools, and digital wellbeing — running 100% locally on your device.',
+                        style: TextStyle(fontSize: 12.5, color: c.textSecondary, height: 1.4),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _padSwitch(String label, String key) {
+    final c = AppTheme.of(context);
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.textPrimary)),
+      value: _padConfig[key] ?? true,
+      onChanged: (v) async {
+        setState(() => _padConfig[key] = v);
+        await NativeBridge.saveControlPadConfig(_padConfig);
+      },
+    );
+  }
+}

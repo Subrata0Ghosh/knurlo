@@ -302,6 +302,47 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  // --- Specific Website Blocker ---
+  static Future<Map<String, dynamic>> getWebsiteBlockerConfig() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getWebsiteBlockerConfig');
+      if (res == null) {
+        return {
+          'enabled': false,
+          'followSchedule': false,
+          'blockedWebsites': <String>[],
+        };
+      }
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {
+        'enabled': false,
+        'followSchedule': false,
+        'blockedWebsites': <String>[],
+      };
+    }
+  }
+
+  static Future<List<String>> saveWebsiteBlockerConfig({
+    required bool enabled,
+    required bool followSchedule,
+    required List<String> blockedWebsites,
+  }) async {
+    try {
+      final List<dynamic>? res = await _channel.invokeMethod('saveWebsiteBlockerConfig', {
+        'enabled': enabled,
+        'followSchedule': followSchedule,
+        'blockedWebsites': blockedWebsites,
+      });
+      if (res != null) {
+        return res.map((e) => e.toString()).toList();
+      }
+      return blockedWebsites;
+    } catch (_) {
+      return blockedWebsites;
+    }
+  }
+
   // --- All-App Short-Video Blocker & Daily Scroll Limit ---
   static Future<Map<String, dynamic>> getShortsConfig() async {
     try {
@@ -593,6 +634,85 @@ class NativeBridge {
       return res ?? 'none';
     } catch (_) {
       return 'none';
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getWeeklyUsageStats() async {
+    try {
+      final List<dynamic>? list = await _channel.invokeMethod('getWeeklyUsageStats');
+      if (list == null) return [];
+      return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, bool>> getControlPadConfig() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getControlPadConfig');
+      if (res == null) {
+        return {
+          'showLock': true,
+          'showPower': true,
+          'showVolume': true,
+          'showScreenshot': true,
+          'showPaySafe': true,
+          'showHide': true,
+        };
+      }
+      return res.map((k, v) => MapEntry(k.toString(), v == true));
+    } catch (_) {
+      return {
+        'showLock': true,
+        'showPower': true,
+        'showVolume': true,
+        'showScreenshot': true,
+        'showPaySafe': true,
+        'showHide': true,
+      };
+    }
+  }
+
+  static Future<void> saveControlPadConfig(Map<String, bool> config) async {
+    try {
+      await _channel.invokeMethod('saveControlPadConfig', config);
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>> getChargingAlertConfig() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getChargingAlertConfig');
+      if (res == null) return {'enabled': false, 'targetLevel': 90};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {'enabled': false, 'targetLevel': 90};
+    }
+  }
+
+  static Future<void> saveChargingAlertConfig({required bool enabled, required int targetLevel}) async {
+    try {
+      await _channel.invokeMethod('saveChargingAlertConfig', {
+        'enabled': enabled,
+        'targetLevel': targetLevel,
+      });
+    } catch (_) {}
+  }
+
+  static Future<bool> exportBackupJson(String json) async {
+    try {
+      final bool? ok = await _channel.invokeMethod('exportBackupJson', {'json': json});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String?> importBackupJson() async {
+    try {
+      final String? res = await _channel.invokeMethod('importBackupJson');
+      return res;
+    } catch (_) {
+      return null;
     }
   }
 }

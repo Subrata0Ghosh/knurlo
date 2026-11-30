@@ -117,7 +117,7 @@ class BlockedAppActivity : Activity() {
         }
 
         val openAssistantBtn = Button(this).apply {
-            text = "Manage Rules in Button Assistant"
+            text = "Manage Rules in ModeMint"
             isAllCaps = false
             textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))

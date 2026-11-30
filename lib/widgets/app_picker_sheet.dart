@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
+import 'modemint_components.dart';
 
 /// Clean bottom sheet to select installed apps from the user's device.
 class AppPickerSheet extends StatefulWidget {
@@ -29,7 +30,7 @@ class AppPickerSheet extends StatefulWidget {
     return showModalBottomSheet<Set<String>>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppTheme.background,
+      backgroundColor: AppTheme.of(context).background,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -70,7 +71,6 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
       _loading = false;
     });
 
-    // Lazy-load app icons in small batches so real phones with 200+ apps never lag or OOM
     final pkgs = apps
         .map((a) => a['packageName'] as String? ?? '')
         .where((p) => p.isNotEmpty)
@@ -110,6 +110,7 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppTheme.of(context);
     final height = MediaQuery.of(context).size.height * 0.84;
     final items = _filteredApps;
 
@@ -121,10 +122,7 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
           Container(
             width: 40,
             height: 4,
-            decoration: BoxDecoration(
-              color: AppTheme.border,
-              borderRadius: BorderRadius.circular(10),
-            ),
+            decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(10)),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
@@ -136,24 +134,17 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
                     children: [
                       Text(
                         widget.title,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.textPrimary,
-                        ),
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        widget.subtitle,
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-                      ),
+                      Text(widget.subtitle, style: TextStyle(fontSize: 12, color: c.textSecondary)),
                     ],
                   ),
                 ),
                 FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.primaryVolume,
-                    foregroundColor: Colors.black,
+                    backgroundColor: c.mint,
+                    foregroundColor: const Color(0xFF062018),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   onPressed: () => Navigator.pop(context, _selected),
@@ -165,21 +156,21 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: TextField(
-              style: const TextStyle(color: AppTheme.textPrimary, fontSize: 14),
+              style: TextStyle(color: c.textPrimary, fontSize: 14),
               decoration: InputDecoration(
                 hintText: 'Search installed apps...',
-                hintStyle: const TextStyle(color: AppTheme.textTertiary),
-                prefixIcon: const Icon(Icons.search_rounded, color: AppTheme.textSecondary, size: 20),
+                hintStyle: TextStyle(color: c.textMuted),
+                prefixIcon: Icon(Icons.search_rounded, color: c.textSecondary, size: 20),
                 filled: true,
-                fillColor: AppTheme.surface,
+                fillColor: c.surface,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.border),
+                  borderSide: BorderSide(color: c.border),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: const BorderSide(color: AppTheme.border),
+                  borderSide: BorderSide(color: c.border),
                 ),
               ),
               onChanged: (v) => setState(() => _search = v),
@@ -190,23 +181,27 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
               children: [
-                _filterChip('Social', 'social'),
+                _filterChip(c, 'Social', 'social'),
                 const SizedBox(width: 8),
-                _filterChip('All Apps', 'all'),
+                _filterChip(c, 'All Apps', 'all'),
                 const SizedBox(width: 8),
-                _filterChip('Payments', 'payment'),
+                _filterChip(c, 'Payments', 'payment'),
               ],
             ),
           ),
           const SizedBox(height: 8),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: AppTheme.primaryVolume))
+                ? Center(child: CircularProgressIndicator(color: c.mint))
                 : items.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No matching apps found. Try "All Apps".',
-                          style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
+                    ? Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: EmptyState(
+                          icon: Icons.apps_outlined,
+                          title: 'No Matching Apps',
+                          message: 'Try switching to "All Apps" or clearing your search.',
+                          actionLabel: 'Show All Apps',
+                          onAction: () => setState(() => _filter = 'all'),
                         ),
                       )
                     : ListView.separated(
@@ -234,14 +229,10 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                               decoration: BoxDecoration(
-                                color: isSelected
-                                    ? AppTheme.primaryVolume.withValues(alpha: 0.12)
-                                    : AppTheme.surface,
+                                color: isSelected ? c.mint.withValues(alpha: 0.12) : c.surface,
                                 borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
-                                  color: isSelected
-                                      ? AppTheme.primaryVolume.withValues(alpha: 0.5)
-                                      : AppTheme.border,
+                                  color: isSelected ? c.mint.withValues(alpha: 0.5) : c.border,
                                 ),
                               ),
                               child: Row(
@@ -253,8 +244,8 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
                                         : Container(
                                             width: 34,
                                             height: 34,
-                                            color: AppTheme.surfaceElevated,
-                                            child: const Icon(Icons.apps_rounded, size: 18, color: AppTheme.textSecondary),
+                                            color: c.surfaceElevated,
+                                            child: Icon(Icons.apps_rounded, size: 18, color: c.textSecondary),
                                           ),
                                   ),
                                   const SizedBox(width: 12),
@@ -264,16 +255,12 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
                                       children: [
                                         Text(
                                           name,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppTheme.textPrimary,
-                                          ),
+                                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         Text(
                                           pkg,
-                                          style: const TextStyle(fontSize: 11, color: AppTheme.textTertiary),
+                                          style: TextStyle(fontSize: 11, color: c.textMuted),
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ],
@@ -281,7 +268,7 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
                                   ),
                                   Icon(
                                     isSelected ? Icons.check_circle_rounded : Icons.circle_outlined,
-                                    color: isSelected ? AppTheme.primaryVolume : AppTheme.textTertiary,
+                                    color: isSelected ? c.mint : c.textMuted,
                                     size: 22,
                                   ),
                                 ],
@@ -296,23 +283,23 @@ class _AppPickerSheetState extends State<AppPickerSheet> {
     );
   }
 
-  Widget _filterChip(String label, String value) {
+  Widget _filterChip(ModeMintColors c, String label, String value) {
     final active = _filter == value;
     return GestureDetector(
       onTap: () => setState(() => _filter = value),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
-          color: active ? AppTheme.primaryVolume.withValues(alpha: 0.18) : AppTheme.surface,
+          color: active ? c.mint.withValues(alpha: 0.16) : c.surface,
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: active ? AppTheme.primaryVolume : AppTheme.border),
+          border: Border.all(color: active ? c.mint : c.border),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 12,
             fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-            color: active ? AppTheme.primaryVolume : AppTheme.textSecondary,
+            color: active ? c.mint : c.textSecondary,
           ),
         ),
       ),

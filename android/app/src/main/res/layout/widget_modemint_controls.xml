@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="ModeMint"
+        android:textColor="#35DDAA"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <ImageButton
+        android:id="@+id/widget_btn_vol_down"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Volume Down"
+        android:src="@drawable/ic_vol_down"
+        android:tint="#F4F7FB" />
+
+    <ImageButton
+        android:id="@+id/widget_btn_vol_up"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Volume Up"
+        android:src="@drawable/ic_vol_up"
+        android:tint="#F4F7FB" />
+
+    <ImageButton
+        android:id="@+id/widget_btn_lock"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Lock Screen"
+        android:src="@drawable/ic_lock"
+        android:tint="#35DDAA" />
+
+    <ImageButton
+        android:id="@+id/widget_btn_power"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_btn_bg"
+        android:contentDescription="Power Menu"
+        android:src="@drawable/ic_power"
+        android:tint="#20BFC6" />
+</LinearLayout>

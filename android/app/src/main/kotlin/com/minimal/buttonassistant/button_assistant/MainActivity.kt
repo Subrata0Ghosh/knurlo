@@ -50,10 +50,13 @@ class MainActivity : FlutterActivity() {
     private val REQ_PICK_WALLPAPER_IMAGES = 5001
     private val REQ_PICK_WALLPAPER_FOLDER = 5002
     private val REQ_PICK_DAY_WALLPAPER = 5003
+    private val REQ_EXPORT_BACKUP = 5004
+    private val REQ_IMPORT_BACKUP = 5005
     private val bgExecutor = Executors.newSingleThreadExecutor()
 
     private var pendingPickerResult: MethodChannel.Result? = null
     private var pendingWallpaperDay: String = "1"
+    private var pendingBackupJson: String = ""
 
     private var isTorchEnabled = false
     private var sensorManager: SensorManager? = null
@@ -565,6 +568,38 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                // --- Specific Website Blocker ---
+                "getWebsiteBlockerConfig" -> {
+                    val enabled = prefs.getBoolean(AppShieldConfig.KEY_WEB_BLOCKER_ENABLED, false)
+                    val followSchedule = prefs.getBoolean(AppShieldConfig.KEY_WEB_BLOCKER_FOLLOW_SCHEDULE, false)
+                    val blockedWebsites = AppShieldConfig.getBlockedWebsites(this).sorted()
+                    result.success(
+                        mapOf(
+                            "enabled" to enabled,
+                            "followSchedule" to followSchedule,
+                            "blockedWebsites" to blockedWebsites
+                        )
+                    )
+                }
+
+                "saveWebsiteBlockerConfig" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val followSchedule = call.argument<Boolean>("followSchedule") ?: false
+                    val rawSites = call.argument<List<String>>("blockedWebsites") ?: emptyList()
+                    val normalized = rawSites.mapNotNull {
+                        val norm = AppShieldConfig.normalizeWebsiteRule(it)
+                        if (norm.isNotEmpty()) norm else null
+                    }.toSet()
+
+                    prefs.edit()
+                        .putBoolean(AppShieldConfig.KEY_WEB_BLOCKER_ENABLED, enabled)
+                        .putBoolean(AppShieldConfig.KEY_WEB_BLOCKER_FOLLOW_SCHEDULE, followSchedule)
+                        .putStringSet(AppShieldConfig.KEY_BLOCKED_WEBSITES, normalized)
+                        .apply()
+
+                    result.success(normalized.sorted())
+                }
+
                 // --- All-App Short-Video Blocker & Daily Scroll Limit ---
                 "getShortsConfig" -> {
                     AppShieldConfig.ensureShortsDateCurrent(this)
@@ -758,8 +793,95 @@ class MainActivity : FlutterActivity() {
                     result.success(getTodayAppUsage())
                 }
 
+                "getWeeklyUsageStats" -> {
+                    bgExecutor.execute {
+                        val weekly = getWeeklyUsageSummary()
+                        runOnUiThread { result.success(weekly) }
+                    }
+                }
+
                 "getDeviceUnlockCount" -> {
                     result.success(getTodayUnlocks())
+                }
+
+                // --- Customizable Control Pad & Charging Alerts ---
+                "getControlPadConfig" -> {
+                    result.success(
+                        mapOf(
+                            "showLock" to prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_LOCK, true),
+                            "showPower" to prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_POWER, true),
+                            "showVolume" to prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_VOLUME, true),
+                            "showScreenshot" to prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_SCREENSHOT, true),
+                            "showPaySafe" to prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, true),
+                            "showHide" to prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, true)
+                        )
+                    )
+                }
+
+                "saveControlPadConfig" -> {
+                    prefs.edit()
+                        .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_LOCK, call.argument<Boolean>("showLock") ?: true)
+                        .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_POWER, call.argument<Boolean>("showPower") ?: true)
+                        .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_VOLUME, call.argument<Boolean>("showVolume") ?: true)
+                        .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_SCREENSHOT, call.argument<Boolean>("showScreenshot") ?: true)
+                        .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, call.argument<Boolean>("showPaySafe") ?: true)
+                        .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, call.argument<Boolean>("showHide") ?: true)
+                        .apply()
+                    result.success(true)
+                }
+
+                "getChargingAlertConfig" -> {
+                    result.success(
+                        mapOf(
+                            "enabled" to prefs.getBoolean(FloatingOverlayService.KEY_CHARGING_ALERT_ENABLED, false),
+                            "targetLevel" to prefs.getInt(FloatingOverlayService.KEY_CHARGING_ALERT_TARGET, 90)
+                        )
+                    )
+                }
+
+                "saveChargingAlertConfig" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val target = (call.argument<Int>("targetLevel") ?: 90).coerceIn(50, 100)
+                    prefs.edit()
+                        .putBoolean(FloatingOverlayService.KEY_CHARGING_ALERT_ENABLED, enabled)
+                        .putInt(FloatingOverlayService.KEY_CHARGING_ALERT_TARGET, target)
+                        .apply()
+                    result.success(true)
+                }
+
+                // --- Local Backup & Restore via SAF ---
+                "exportBackupJson" -> {
+                    pendingBackupJson = call.argument<String>("json") ?: "{}"
+                    pendingPickerResult?.success(false)
+                    pendingPickerResult = result
+                    try {
+                        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_TITLE, "modemint_backup.json")
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_EXPORT_BACKUP)
+                    } catch (_: Exception) {
+                        pendingPickerResult = null
+                        result.success(false)
+                    }
+                }
+
+                "importBackupJson" -> {
+                    pendingPickerResult?.success(null)
+                    pendingPickerResult = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_IMPORT_BACKUP)
+                    } catch (_: Exception) {
+                        pendingPickerResult = null
+                        result.success(null)
+                    }
                 }
 
                 // --- Essential Android Utilities ---
@@ -828,12 +950,33 @@ class MainActivity : FlutterActivity() {
                     val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                         status == BatteryManager.BATTERY_STATUS_FULL
                     val temp = (batteryStatus?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+                    val voltageMv = batteryStatus?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+                    val plugged = batteryStatus?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+                    val pluggedType = when (plugged) {
+                        BatteryManager.BATTERY_PLUGGED_AC -> "AC Fast"
+                        BatteryManager.BATTERY_PLUGGED_USB -> "USB"
+                        BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless"
+                        else -> "On Battery"
+                    }
+                    val healthInt = batteryStatus?.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_GOOD)
+                        ?: BatteryManager.BATTERY_HEALTH_GOOD
+                    val health = when (healthInt) {
+                        BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+                        BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheating"
+                        BatteryManager.BATTERY_HEALTH_DEAD -> "Degraded"
+                        BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Over Voltage"
+                        BatteryManager.BATTERY_HEALTH_COLD -> "Cold"
+                        else -> "Normal"
+                    }
 
                     result.success(
                         mapOf(
                             "level" to pct,
                             "isCharging" to isCharging,
-                            "temperature" to temp
+                            "temperature" to temp,
+                            "voltageMv" to voltageMv,
+                            "pluggedType" to pluggedType,
+                            "health" to health
                         )
                     )
                 }
@@ -1073,6 +1216,49 @@ class MainActivity : FlutterActivity() {
         return result
     }
 
+    private fun getWeeklyUsageSummary(): List<Map<String, Any>> {
+        if (!hasUsageStatsPermission()) return emptyList()
+        return try {
+            val usageStatsManager = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val dayFormat = java.text.SimpleDateFormat("EEE", java.util.Locale.US)
+            val result = mutableListOf<Map<String, Any>>()
+
+            for (daysAgo in 6 downTo 0) {
+                val calStart = Calendar.getInstance().apply {
+                    add(Calendar.DAY_OF_YEAR, -daysAgo)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val startMs = calStart.timeInMillis
+                val endMs = if (daysAgo == 0) System.currentTimeMillis() else startMs + 86_400_000L - 1L
+
+                val stats = usageStatsManager.queryUsageStats(
+                    UsageStatsManager.INTERVAL_DAILY,
+                    startMs,
+                    endMs
+                )
+                var totalMs = 0L
+                for (st in stats) {
+                    if (st.lastTimeUsed >= startMs) {
+                        totalMs += st.totalTimeInForeground
+                    }
+                }
+                result.add(
+                    mapOf(
+                        "dayShort" to dayFormat.format(calStart.time),
+                        "minutes" to (totalMs / 60000L).toInt().coerceIn(0, 1440),
+                        "isToday" to (daysAgo == 0)
+                    )
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun getTodayUnlocks(): Int {
         if (!hasUsageStatsPermission()) return 0
 
@@ -1105,17 +1291,53 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQ_PICK_WALLPAPER_IMAGES ||
             requestCode == REQ_PICK_WALLPAPER_FOLDER ||
-            requestCode == REQ_PICK_DAY_WALLPAPER
+            requestCode == REQ_PICK_DAY_WALLPAPER ||
+            requestCode == REQ_EXPORT_BACKUP ||
+            requestCode == REQ_IMPORT_BACKUP
         ) {
             val res = pendingPickerResult
             pendingPickerResult = null
 
             if (resultCode != Activity.RESULT_OK || data == null) {
-                res?.success(null)
+                res?.success(if (requestCode == REQ_EXPORT_BACKUP) false else null)
                 return
             }
 
             when (requestCode) {
+                REQ_EXPORT_BACKUP -> {
+                    val uri = data.data
+                    if (uri == null) {
+                        res?.success(false)
+                        return
+                    }
+                    bgExecutor.execute {
+                        val ok = try {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(pendingBackupJson.toByteArray(Charsets.UTF_8))
+                            }
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        runOnUiThread { res?.success(ok) }
+                    }
+                }
+
+                REQ_IMPORT_BACKUP -> {
+                    val uri = data.data
+                    if (uri == null) {
+                        res?.success(null)
+                        return
+                    }
+                    bgExecutor.execute {
+                        val text = try {
+                            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        } catch (_: Exception) {
+                            null
+                        }
+                        runOnUiThread { res?.success(text) }
+                    }
+                }
                 REQ_PICK_WALLPAPER_IMAGES -> {
                     val picked = mutableListOf<String>()
                     val clip = data.clipData

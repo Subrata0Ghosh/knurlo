@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,27 +7,44 @@ import 'package:button_assistant/main.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  final calledMethods = <String>[];
+  bool mockAccessibility = true;
+  bool mockOverlay = true;
+  bool mockDnd = true;
+
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    calledMethods.clear();
+    mockAccessibility = true;
+    mockOverlay = true;
+    mockDnd = true;
+
+    SharedPreferences.setMockInitialValues({
+      'modemint_onboarding_done': true,
+      'service_enabled': false,
+      'pill_position': 'nav_right',
+      'pill_size': 'medium',
+    });
+
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('com.minimal.buttonassistant/channel'),
       (MethodCall methodCall) async {
+        calledMethods.add(methodCall.method);
         switch (methodCall.method) {
           case 'checkPermissions':
             return {
-              'accessibility': true,
-              'accessibilityRunning': true,
-              'overlay': true,
+              'accessibility': mockAccessibility,
+              'accessibilityRunning': mockAccessibility,
+              'overlay': mockOverlay,
               'notification': true,
               'usageStats': true,
               'batteryOptimization': true,
-              'dndAccess': true,
+              'dndAccess': mockDnd,
               'serviceRunning': false,
               'paymentPaused': false,
             };
           case 'getOverlayNativePosition':
             return {
-              'pillPosition': 'right_edge',
+              'pillPosition': 'nav_right',
               'navBottomMarginDp': 10,
               'edgeYPercent': 0.36,
             };
@@ -50,20 +68,6 @@ void main() {
               'dedicatedShortApps': true,
               'customShortApps': <String>[],
             };
-          case 'getWallpaperConfig':
-            return {
-              'enabled': false,
-              'mode': 'shuffle',
-              'source': 'gallery',
-              'target': 'both',
-              'intervalMinutes': 60,
-              'shuffleRandom': true,
-              'galleryUris': <String>[],
-              'folderUri': '',
-              'folderName': '',
-              'folderImageCount': 0,
-              'dayUris': <String, String>{},
-            };
           case 'getAppBlockerConfig':
             return {
               'enabled': true,
@@ -80,6 +84,15 @@ void main() {
                 }
               ],
             };
+          case 'getWebsiteBlockerConfig':
+            return {
+              'enabled': true,
+              'followSchedule': false,
+              'blockedWebsites': <String>['instagram.com'],
+            };
+          case 'saveWebsiteBlockerConfig':
+            final args = Map<dynamic, dynamic>.from(methodCall.arguments as Map);
+            return List<String>.from(args['blockedWebsites'] as List);
           case 'getInstalledApps':
             return [
               {
@@ -89,23 +102,53 @@ void main() {
                 'isPayment': false,
                 'icon': '',
               },
-              {
-                'packageName': 'com.phonepe.app',
-                'appName': 'PhonePe',
-                'isSocial': false,
-                'isPayment': true,
-                'icon': '',
-              },
             ];
+          case 'getWallpaperConfig':
+            return {
+              'enabled': true,
+              'mode': 'shuffle',
+              'source': 'folder',
+              'target': 'both',
+              'intervalMinutes': 60,
+              'shuffleRandom': true,
+              'galleryUris': <String>[],
+              'folderUri': 'content://tree/primary',
+              'folderName': 'Walls',
+              'folderImageCount': 12,
+              'dayUris': <String, String>{},
+            };
+          case 'getChargingAlertConfig':
+            return {'enabled': false, 'targetLevel': 90};
+          case 'getControlPadConfig':
+            return {
+              'showLock': true,
+              'showPower': true,
+              'showVolume': true,
+              'showScreenshot': true,
+              'showPaySafe': true,
+              'showHide': true,
+            };
           case 'getVolumeInfo':
             return {'current': 8, 'max': 15, 'isMuted': false};
           case 'getRingerMode':
             return 2;
           case 'getBatteryInfo':
-            return {'level': 95, 'isCharging': false, 'temperature': 26.5};
+            return {
+              'level': 92,
+              'isCharging': true,
+              'temperature': 27.5,
+              'voltageMv': 4200,
+              'pluggedType': 'AC Fast',
+              'health': 'Good',
+            };
           case 'getTodayUsageStats':
             return [
               {'packageName': 'com.android.chrome', 'appName': 'Chrome', 'minutes': 45},
+            ];
+          case 'getWeeklyUsageStats':
+            return [
+              {'dayShort': 'Mon', 'minutes': 90, 'isToday': false},
+              {'dayShort': 'Tue', 'minutes': 60, 'isToday': true},
             ];
           case 'getDeviceUnlockCount':
             return 24;
@@ -119,7 +162,7 @@ void main() {
               'storageFreeGb': '4.5',
               'storageUsedGb': '11.5',
               'storagePercent': 72,
-              'refreshRate': 60,
+              'refreshRate': 120,
               'screenWidth': 1080,
               'screenHeight': 2400,
               'densityDpi': 420,
@@ -140,6 +183,8 @@ void main() {
             return {'enabled': false, 'opacity': 0.35};
           case 'getShakeAction':
             return 'none';
+          case 'toggleTorch':
+            return {'success': true, 'isOn': true};
           default:
             return true;
         }
@@ -147,54 +192,155 @@ void main() {
     );
   });
 
-  testWidgets('Redesigned app renders Assistant, Blocker, Focus, and Tools tabs', (WidgetTester tester) async {
+  testWidgets('ModeMint renders Home, Control, Focus, Tools, Settings and preserves actions',
+      (WidgetTester tester) async {
     await tester.pumpWidget(const ButtonAssistantApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Assistant tab
-    expect(find.text('Button Assistant'), findsWidgets);
-    expect(find.text('Floating Pill'), findsOneWidget);
-    expect(find.text('PhonePe & Paytm Payment Shield'), findsOneWidget);
-    expect(find.text('Position & Nav Bar Placement'), findsOneWidget);
-    expect(find.text('Nav Left'), findsOneWidget);
-    expect(find.text('Nav Right'), findsOneWidget);
+    // Home dashboard branding & sections
+    expect(find.text('ModeMint'), findsOneWidget);
+    expect(find.text('Your phone. Your rules.'), findsOneWidget);
+    expect(find.text('Search tools...'), findsOneWidget);
+    expect(find.text('Virtual Hardware Keys'), findsOneWidget);
+    expect(find.text('ModeMint Suite'), findsOneWidget);
+    expect(find.text('Payment Shield'), findsOneWidget);
+    expect(find.text('Auto Wallpaper'), findsOneWidget);
 
-    // Navigation bar tabs
-    expect(find.text('Assistant'), findsOneWidget);
-    expect(find.text('Blocker'), findsOneWidget);
-    expect(find.text('Wallpaper'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Lock'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Quick Actions'), findsOneWidget);
+
+    // Quick action triggers original native method
+    await tester.tap(find.text('Lock'));
+    await tester.pump();
+    expect(calledMethods.contains('lockScreen'), isTrue);
+
+    await tester.scrollUntilVisible(
+      find.text('Study'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Smart Modes'), findsWidgets);
+    expect(find.text('Study'), findsOneWidget);
+
+    // 4 Navigation destinations
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Control'), findsOneWidget);
     expect(find.text('Focus'), findsOneWidget);
     expect(find.text('Tools'), findsOneWidget);
 
-    // Switch to Blocker tab
-    await tester.tap(find.text('Blocker'));
+    // Control destination
+    await tester.tap(find.text('Control'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Short-Video & Reels Guard'), findsOneWidget);
-    expect(find.text('Today: 2 / 10 Shorts'), findsOneWidget);
-    expect(find.text('YouTube Shorts'), findsOneWidget);
-    expect(find.text('Instagram Reels'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Scheduled App Blocker'), 200);
-    expect(find.text('Scheduled App Blocker'), findsOneWidget);
-
-    // Switch to Wallpaper tab
-    await tester.tap(find.text('Wallpaper'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Custom Overlay'), findsOneWidget);
+    expect(find.text('Virtual Hardware Keys'), findsWidgets);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Auto Wallpaper'), findsOneWidget);
-    expect(find.text('Auto Wallpaper Changer'), findsOneWidget);
+    expect(find.text('Nav Right'), findsOneWidget);
 
-    // Switch to Focus tab
+    // Focus destination (Timer -> Blocking -> Wellbeing)
     await tester.tap(find.text('Focus'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Focus & Wellbeing'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('25:00'), findsOneWidget);
+    expect(find.text('Start Focus'), findsOneWidget);
 
-    // Switch to Tools tab
+    await tester.tap(find.text('Blocking'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Short-Video & Reels Guard'), findsOneWidget);
+    expect(find.text('YouTube Shorts'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Website Blocker'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Website Blocker'), findsOneWidget);
+    expect(find.text('Blocked Websites (1)'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'https://www.reddit.com/r/all/');
+    await tester.tap(find.text('Add'));
+    await tester.pump();
+    expect(calledMethods.contains('saveWebsiteBlockerConfig'), isTrue);
+    expect(find.text('Blocked Websites (2)'), findsOneWidget);
+
+    await tester.tap(find.text('Wellbeing'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -200));
+    await tester.pump();
+    expect(find.text('Weekly Usage Insights'), findsOneWidget);
+
+    // Tools destination
     await tester.tap(find.text('Tools'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Tools & Diagnostics'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Battery & Charging'), findsOneWidget);
+    expect(find.text('Wallpaper Manager'), findsOneWidget);
+    expect(find.text('Active • Folder shuffle (12 images)'), findsOneWidget);
+
+    // Settings & Theme switcher (Dark -> Light)
+    await tester.tap(find.byTooltip('Settings').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Appearance'), findsOneWidget);
+
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    final matApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(matApp.themeMode, ThemeMode.light);
+  });
+
+  testWidgets('Permission Centre handles denied permissions and shows Accessibility disclosure',
+      (WidgetTester tester) async {
+    mockAccessibility = false;
+    mockOverlay = false;
+
+    await tester.pumpWidget(const ButtonAssistantApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byTooltip('Permission Centre'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Permission Centre'), findsOneWidget);
+    expect(find.text('AccessibilityService Disclosure'), findsOneWidget);
+    expect(find.text('Consent Needed'), findsOneWidget);
+
+    await tester.tap(find.text('Review Consent & Enable Accessibility'));
+    await tester.pumpAndSettle();
+    expect(find.text('Accessibility Service Disclosure'), findsOneWidget);
+    expect(find.text('I Agree & Open Settings'), findsOneWidget);
+  });
+
+  testWidgets('Setup Suite onboarding renders on first launch and completes to HomeScreen',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'modemint_onboarding_done': false,
+      'service_enabled': false,
+    });
+    mockAccessibility = false;
+    mockOverlay = false;
+
+    await tester.pumpWidget(const ButtonAssistantApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Setup Suite'), findsOneWidget);
+    expect(find.text('Accessibility Service'), findsOneWidget);
+    expect(find.text('Display Over Apps (Overlays)'), findsOneWidget);
+    expect(find.text('Continue'), findsOneWidget);
+
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ModeMint'), findsOneWidget);
+    expect(find.text('ModeMint Suite'), findsOneWidget);
   });
 }

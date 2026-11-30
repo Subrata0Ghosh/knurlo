@@ -1,20 +1,29 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
+import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
+import '../widgets/modemint_components.dart';
+import 'permission_centre_screen.dart';
+import 'settings_screen.dart';
+import 'wallpaper_screen.dart';
 
 class PowerToolsScreen extends StatefulWidget {
-  const PowerToolsScreen({super.key});
+  final ThemeController? themeController;
+
+  const PowerToolsScreen({super.key, this.themeController});
 
   @override
   State<PowerToolsScreen> createState() => _PowerToolsScreenState();
 }
 
-class _PowerToolsScreenState extends State<PowerToolsScreen> {
+class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBindingObserver {
   bool _isLoading = true;
   Map<String, dynamic> _diagnostics = {};
   Map<String, dynamic> _volumes = {};
   Map<String, dynamic> _batteryInfo = {'level': 100, 'isCharging': false, 'temperature': 25.0};
+  Map<String, dynamic> _wallpaperCfg = {};
+  bool _chargingAlertEnabled = false;
+  int _chargingAlertTarget = 90;
   bool _extraDimEnabled = false;
   double _extraDimOpacity = 0.35;
   String _shakeAction = 'none';
@@ -22,57 +31,54 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
   bool _isScreenAwake = false;
   int _ringerMode = 2;
 
-  Timer? _refreshTimer;
-
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAllData();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      if (mounted) _refreshDynamicData();
-    });
   }
 
   @override
   void dispose() {
-    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  Future<void> _loadAllData() async {
-    final diag = await NativeBridge.getSystemDiagnostics();
-    final vols = await NativeBridge.getMultiStreamVolumes();
-    final dim = await NativeBridge.getExtraDimSettings();
-    final shake = await NativeBridge.getShakeAction();
-    final ringer = await NativeBridge.getRingerMode();
-    final battery = await NativeBridge.getBatteryInfo();
-
-    if (mounted) {
-      setState(() {
-        _diagnostics = diag;
-        _volumes = vols;
-        _batteryInfo = battery;
-        _extraDimEnabled = (dim['enabled'] as bool?) ?? false;
-        _extraDimOpacity = ((dim['opacity'] as num?) ?? 0.35).toDouble();
-        _shakeAction = shake;
-        _ringerMode = ringer;
-        _isLoading = false;
-      });
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadAllData();
     }
   }
 
-  Future<void> _refreshDynamicData() async {
-    final diag = await NativeBridge.getSystemDiagnostics();
-    final vols = await NativeBridge.getMultiStreamVolumes();
-    final battery = await NativeBridge.getBatteryInfo();
-    final ringer = await NativeBridge.getRingerMode();
-    if (mounted) {
-      setState(() {
-        _diagnostics = diag;
-        _volumes = vols;
-        _batteryInfo = battery;
-        _ringerMode = ringer;
-      });
+  Future<void> _loadAllData() async {
+    try {
+      final diag = await NativeBridge.getSystemDiagnostics();
+      final vols = await NativeBridge.getMultiStreamVolumes();
+      final dim = await NativeBridge.getExtraDimSettings();
+      final shake = await NativeBridge.getShakeAction();
+      final ringer = await NativeBridge.getRingerMode();
+      final battery = await NativeBridge.getBatteryInfo();
+      final wp = await NativeBridge.getWallpaperConfig();
+      final charging = await NativeBridge.getChargingAlertConfig();
+
+      if (mounted) {
+        setState(() {
+          _diagnostics = diag;
+          _volumes = vols;
+          _batteryInfo = battery;
+          _wallpaperCfg = wp;
+          _chargingAlertEnabled = (charging['enabled'] as bool?) ?? false;
+          _chargingAlertTarget = (charging['targetLevel'] as int?) ?? 90;
+          _extraDimEnabled = (dim['enabled'] as bool?) ?? false;
+          _extraDimOpacity = ((dim['opacity'] as num?) ?? 0.35).toDouble();
+          _shakeAction = shake;
+          _ringerMode = ringer;
+        });
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -84,79 +90,238 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppTheme.of(context);
     if (_isLoading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator(color: AppTheme.primaryVolume)),
+      return Scaffold(
+        body: Center(child: CircularProgressIndicator(color: c.mint)),
       );
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tools & Diagnostics'),
+      appBar: ModeMintAppBar(
+        title: 'Tools',
+        subtitle: 'Battery, wallpaper, audio & diagnostics',
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: AppTheme.textSecondary),
+            tooltip: 'Refresh',
+            icon: Icon(Icons.refresh_rounded, color: c.textSecondary),
             onPressed: _loadAllData,
           ),
+          if (widget.themeController != null)
+            IconButton(
+              tooltip: 'Settings',
+              icon: Icon(Icons.settings_outlined, color: c.textSecondary),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => SettingsScreen(themeController: widget.themeController!)),
+              ).then((_) => _loadAllData()),
+            ),
         ],
       ),
       body: RefreshIndicator(
         onRefresh: _loadAllData,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            _buildQuickUtilitiesCard(),
+            _buildBatteryAndChargingCard(c),
             const SizedBox(height: 14),
-            _buildExtraDimCard(),
+            _buildWallpaperCard(c),
             const SizedBox(height: 14),
-            _buildMultiStreamVolumeCard(),
+            _buildQuickUtilitiesCard(c),
             const SizedBox(height: 14),
-            _buildMotionGesturesCard(),
+            _buildExtraDimCard(c),
             const SizedBox(height: 14),
-            _buildDeviceDiagnosticsCard(),
+            _buildMultiStreamVolumeCard(c),
+            const SizedBox(height: 14),
+            _buildMotionGesturesCard(c),
+            const SizedBox(height: 14),
+            _buildDeviceDiagnosticsCard(c),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildQuickUtilitiesCard() {
-    final batteryPct = _batteryInfo['level'] as int? ?? 100;
-    final isCharging = _batteryInfo['isCharging'] as bool? ?? false;
-    final batteryTemp = _batteryInfo['temperature'] as double? ?? 25.0;
+  Widget _buildBatteryAndChargingCard(ModeMintColors c) {
+    final pct = (_batteryInfo['level'] as int?) ?? 100;
+    final isCharging = (_batteryInfo['isCharging'] as bool?) ?? false;
+    final temp = ((_batteryInfo['temperature'] as num?) ?? 25.0).toDouble();
+    final voltageMv = (_batteryInfo['voltageMv'] as int?) ?? 0;
+    final plugged = (_batteryInfo['pluggedType'] as String?) ?? (isCharging ? 'Charging' : 'On Battery');
+    final health = (_batteryInfo['health'] as String?) ?? 'Good';
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
+    return DashboardCard(
+      borderColor: isCharging ? c.mint.withValues(alpha: 0.45) : c.border,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Essential Utilities',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-              const Spacer(),
               Icon(
                 isCharging ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded,
-                size: 16,
-                color: isCharging ? AppTheme.accentSuccess : AppTheme.primaryVolume,
+                color: isCharging ? c.mint : c.teal,
+                size: 24,
               ),
-              const SizedBox(width: 4),
-              Text('$batteryPct% • ${batteryTemp.toStringAsFixed(1)}°C',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Battery & Charging',
+                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    Text('$plugged • Health: $health', style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                  ],
+                ),
+              ),
+              Text('$pct%', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: isCharging ? c.mint : c.textPrimary)),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _telemetryChip(c, 'Temp', '${temp.toStringAsFixed(1)}°C'),
+              const SizedBox(width: 8),
+              _telemetryChip(c, 'Voltage', voltageMv > 0 ? '${(voltageMv / 1000).toStringAsFixed(2)}V' : '—'),
+              const SizedBox(width: 8),
+              _telemetryChip(c, 'Alert', _chargingAlertEnabled ? '$_chargingAlertTarget%' : 'Off'),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text('Charging Target Notification ($_chargingAlertTarget%)',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary)),
+            subtitle: Text('Notifies while ModeMint service runs', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+            value: _chargingAlertEnabled,
+            onChanged: (v) async {
+              setState(() => _chargingAlertEnabled = v);
+              await NativeBridge.saveChargingAlertConfig(enabled: v, targetLevel: _chargingAlertTarget);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _telemetryChip(ModeMintColors c, String label, String value) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(color: c.surfaceElevated, borderRadius: BorderRadius.circular(10)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(fontSize: 10.5, color: c.textSecondary)),
+            const SizedBox(height: 2),
+            Text(value, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWallpaperCard(ModeMintColors c) {
+    final enabled = (_wallpaperCfg['enabled'] as bool?) ?? false;
+    final mode = (_wallpaperCfg['mode'] as String?) ?? 'shuffle';
+    final source = (_wallpaperCfg['source'] as String?) ?? 'gallery';
+    final galleryCount = ((_wallpaperCfg['galleryUris'] as List?) ?? []).length;
+    final folderCount = (_wallpaperCfg['folderImageCount'] as int?) ?? 0;
+
+    final subtitle = mode == 'day_wise'
+        ? 'Day-wise schedule (Mon–Sun)'
+        : source == 'folder'
+            ? 'Folder shuffle ($folderCount images)'
+            : 'Gallery shuffle ($galleryCount images)';
+
+    return DashboardCard(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WallpaperScreen())).then((_) => _loadAllData()),
+      borderColor: enabled ? c.teal.withValues(alpha: 0.45) : c.border,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (enabled ? c.teal : c.textSecondary).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(Icons.wallpaper_rounded, color: enabled ? c.teal : c.textSecondary, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Wallpaper Manager',
+                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    Text('${enabled ? "Active" : "Paused"} • $subtitle',
+                        style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+            ],
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: _toggleTile(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: c.mint,
+                    side: BorderSide(color: c.mint.withValues(alpha: 0.4)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                  label: const Text('Shuffle Now', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  onPressed: () async {
+                    await SmartModeController.recordToolUsage('Wallpaper');
+                    final ok = await NativeBridge.applyWallpaperNow();
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(ok ? 'Wallpaper updated.' : 'Add images or a folder in Wallpaper Manager first.')),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.tonal(
+                  style: FilledButton.styleFrom(
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WallpaperScreen()))
+                      .then((_) => _loadAllData()),
+                  child: const Text('Configure', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickUtilitiesCard(ModeMintColors c) {
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Quick Utilities', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: QuickActionButton(
                   icon: _isTorchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
-                  title: 'Torch',
-                  subtitle: _isTorchOn ? 'ON' : 'OFF',
+                  label: _isTorchOn ? 'Torch ON' : 'Torch OFF',
+                  accentColor: c.warning,
                   isActive: _isTorchOn,
-                  activeColor: AppTheme.accentWarning,
                   onTap: () async {
+                    await SmartModeController.recordToolUsage('Flashlight');
                     final res = await NativeBridge.toggleTorch(!_isTorchOn);
                     setState(() => _isTorchOn = res);
                   },
@@ -164,13 +329,13 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _toggleTile(
+                child: QuickActionButton(
                   icon: Icons.coffee_rounded,
-                  title: 'Keep Awake',
-                  subtitle: _isScreenAwake ? 'Active' : 'Off',
+                  label: _isScreenAwake ? 'Awake ON' : 'Keep Awake',
+                  accentColor: c.mint,
                   isActive: _isScreenAwake,
-                  activeColor: AppTheme.accentSuccess,
                   onTap: () async {
+                    await SmartModeController.recordToolUsage('Keep Awake');
                     final next = !_isScreenAwake;
                     await NativeBridge.setKeepScreenOn(next);
                     setState(() => _isScreenAwake = next);
@@ -182,16 +347,13 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: AppTheme.surfaceElevated.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(14),
-            ),
+            decoration: BoxDecoration(color: c.surfaceElevated, borderRadius: BorderRadius.circular(14)),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _ringerChip('Normal', Icons.notifications_active_rounded, 2),
-                _ringerChip('Vibrate', Icons.vibration_rounded, 1),
-                _ringerChip('Silent', Icons.notifications_off_rounded, 0),
+                _ringerChip(c, 'Normal', Icons.notifications_active_rounded, 2),
+                _ringerChip(c, 'Vibrate', Icons.vibration_rounded, 1),
+                _ringerChip(c, 'Silent', Icons.notifications_off_rounded, 0),
               ],
             ),
           ),
@@ -200,20 +362,24 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
     );
   }
 
-  Widget _ringerChip(String label, IconData icon, int mode) {
+  Widget _ringerChip(ModeMintColors c, String label, IconData icon, int mode) {
     final selected = _ringerMode == mode;
     return GestureDetector(
       onTap: () async {
         final ok = await NativeBridge.setRingerMode(mode);
         if (ok) {
+          await SmartModeController.recordToolUsage('Ringer: $label');
           setState(() => _ringerMode = mode);
         } else if (mounted && mode == 0) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: const Text('Grant Do Not Disturb access for Silent mode'),
               action: SnackBarAction(
-                label: 'Grant',
-                onPressed: NativeBridge.openDndSettings,
+                label: 'Permissions',
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                ),
               ),
             ),
           );
@@ -222,20 +388,20 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? AppTheme.primaryVolume.withValues(alpha: 0.18) : Colors.transparent,
+          color: selected ? c.mint.withValues(alpha: 0.16) : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          border: selected ? Border.all(color: AppTheme.primaryVolume) : null,
+          border: selected ? Border.all(color: c.mint) : null,
         ),
         child: Row(
           children: [
-            Icon(icon, size: 15, color: selected ? AppTheme.primaryVolume : AppTheme.textSecondary),
+            Icon(icon, size: 15, color: selected ? c.mint : c.textSecondary),
             const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? AppTheme.primaryVolume : AppTheme.textSecondary,
+                color: selected ? c.mint : c.textSecondary,
               ),
             ),
           ],
@@ -244,33 +410,31 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
     );
   }
 
-  Widget _buildExtraDimCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(
-        borderColor: _extraDimEnabled ? AppTheme.primaryVolume.withValues(alpha: 0.45) : AppTheme.border,
-      ),
+  Widget _buildExtraDimCard(ModeMintColors c) {
+    return DashboardCard(
+      borderColor: _extraDimEnabled ? c.teal.withValues(alpha: 0.45) : c.border,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.nightlight_round, color: AppTheme.primaryVolume, size: 22),
+              Icon(Icons.nightlight_round, color: c.teal, size: 22),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Extra Dim Filter',
-                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-                    Text('Auto-disables inside PhonePe/Paytm for security',
-                        style: TextStyle(fontSize: 11.5, color: AppTheme.textSecondary)),
+                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                    Text('Auto-disables inside payment apps for security',
+                        style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
                   ],
                 ),
               ),
               Switch(
                 value: _extraDimEnabled,
                 onChanged: (v) async {
+                  await SmartModeController.recordToolUsage('Extra Dim');
                   setState(() => _extraDimEnabled = v);
                   await NativeBridge.setExtraDim(enable: v, opacity: _extraDimOpacity);
                 },
@@ -282,9 +446,9 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Dim Intensity', style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+                Text('Dim Intensity', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
                 Text('${(_extraDimOpacity * 100).toInt()}%',
-                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryVolume)),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: c.teal)),
               ],
             ),
             Slider(
@@ -303,32 +467,30 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
     );
   }
 
-  Widget _buildMultiStreamVolumeCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
+  Widget _buildMultiStreamVolumeCard(ModeMintColors c) {
+    return DashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.tune_rounded, color: AppTheme.accentSuccess, size: 20),
-              SizedBox(width: 8),
+              Icon(Icons.tune_rounded, color: c.mint, size: 20),
+              const SizedBox(width: 8),
               Text('Volume Channels',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
             ],
           ),
           const SizedBox(height: 12),
-          _volumeRow('Media', Icons.music_note_rounded, 'media', AppTheme.primaryVolume),
-          _volumeRow('Ring', Icons.notifications_active_rounded, 'ring', AppTheme.accentSuccess),
-          _volumeRow('Alarm', Icons.alarm_rounded, 'alarm', AppTheme.accentWarning),
-          _volumeRow('Alerts', Icons.chat_bubble_outline_rounded, 'notification', Colors.purpleAccent),
+          _volumeRow(c, 'Media', Icons.music_note_rounded, 'media', c.mint),
+          _volumeRow(c, 'Ring', Icons.notifications_active_rounded, 'ring', c.teal),
+          _volumeRow(c, 'Alarm', Icons.alarm_rounded, 'alarm', c.warning),
+          _volumeRow(c, 'Alerts', Icons.chat_bubble_outline_rounded, 'notification', c.teal),
         ],
       ),
     );
   }
 
-  Widget _volumeRow(String label, IconData icon, String key, Color color) {
+  Widget _volumeRow(ModeMintColors c, String label, IconData icon, String key, Color color) {
     final data = (_volumes[key] as Map?) ?? {};
     final current = (data['current'] as int?) ?? 5;
     final max = (data['max'] as int?) ?? 15;
@@ -336,11 +498,11 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
 
     return Row(
       children: [
-        Icon(icon, color: isMuted ? AppTheme.textMuted : color, size: 18),
+        Icon(icon, color: isMuted ? c.textMuted : color, size: 18),
         const SizedBox(width: 8),
         SizedBox(
           width: 56,
-          child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
         ),
         Expanded(
           child: Slider(
@@ -360,7 +522,7 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: isMuted ? AppTheme.primaryPower : AppTheme.textPrimary,
+              color: isMuted ? c.danger : c.textPrimary,
             ),
           ),
         ),
@@ -368,29 +530,27 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
     );
   }
 
-  Widget _buildMotionGesturesCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
+  Widget _buildMotionGesturesCard(ModeMintColors c) {
+    return DashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.vibration_rounded, color: AppTheme.accentWarning, size: 20),
-              SizedBox(width: 8),
+              Icon(Icons.vibration_rounded, color: c.warning, size: 20),
+              const SizedBox(width: 8),
               Text('Double-Shake Gesture',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
             ],
           ),
           const SizedBox(height: 12),
           Row(
             children: [
-              _shakeChip('Off', 'none', Icons.block_rounded),
+              _shakeChip(c, 'Off', 'none', Icons.block_rounded),
               const SizedBox(width: 8),
-              _shakeChip('Torch', 'torch', Icons.flashlight_on_rounded),
+              _shakeChip(c, 'Torch', 'torch', Icons.flashlight_on_rounded),
               const SizedBox(width: 8),
-              _shakeChip('Lock', 'lock', Icons.screen_lock_portrait_rounded),
+              _shakeChip(c, 'Lock', 'lock', Icons.screen_lock_portrait_rounded),
             ],
           ),
         ],
@@ -398,7 +558,7 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
     );
   }
 
-  Widget _shakeChip(String label, String action, IconData icon) {
+  Widget _shakeChip(ModeMintColors c, String label, String action, IconData icon) {
     final selected = _shakeAction == action;
     return Expanded(
       child: InkWell(
@@ -410,20 +570,20 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: selected ? AppTheme.accentWarning.withValues(alpha: 0.18) : AppTheme.surfaceElevated,
+            color: selected ? c.warning.withValues(alpha: 0.16) : c.surfaceElevated,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: selected ? AppTheme.accentWarning : AppTheme.border),
+            border: Border.all(color: selected ? c.warning : c.border),
           ),
           child: Column(
             children: [
-              Icon(icon, size: 18, color: selected ? AppTheme.accentWarning : AppTheme.textSecondary),
+              Icon(icon, size: 18, color: selected ? c.warning : c.textSecondary),
               const SizedBox(height: 4),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? AppTheme.accentWarning : AppTheme.textPrimary,
+                  color: selected ? c.warning : c.textPrimary,
                 ),
               ),
             ],
@@ -433,60 +593,54 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
     );
   }
 
-  Widget _buildDeviceDiagnosticsCard() {
+  Widget _buildDeviceDiagnosticsCard(ModeMintColors c) {
     final ramUsed = (_diagnostics['ramUsedMb'] as int?) ?? 0;
     final ramTotal = (_diagnostics['ramTotalMb'] as int?) ?? 4000;
     final ramPercent = (_diagnostics['ramPercent'] as int?) ?? 0;
-
     final storageUsed = (_diagnostics['storageUsedGb'] as String?) ?? '0';
     final storageTotal = (_diagnostics['storageTotalGb'] as String?) ?? '0';
     final storagePercent = (_diagnostics['storagePercent'] as int?) ?? 0;
-
     final model = (_diagnostics['model'] as String?) ?? 'Android';
     final brand = (_diagnostics['brand'] as String?) ?? '';
     final osVer = (_diagnostics['androidVersion'] as String?) ?? '';
     final refreshRate = (_diagnostics['refreshRate'] as int?) ?? 60;
     final uptime = (_diagnostics['uptime'] as String?) ?? '0h 0m';
 
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: AppTheme.cardDecoration(),
+    return DashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.memory_rounded, color: AppTheme.primaryVolume, size: 20),
+              Icon(Icons.memory_rounded, color: c.mint, size: 20),
               const SizedBox(width: 8),
-              const Text('Device Diagnostics',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+              Text('Device Diagnostics',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
               const Spacer(),
-              Text('Android $osVer',
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppTheme.accentSuccess)),
+              Text('Android $osVer', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.mint)),
             ],
           ),
           const SizedBox(height: 14),
-          _metricBar('RAM', '$ramUsed / $ramTotal MB ($ramPercent%)', ramPercent / 100.0, AppTheme.primaryVolume),
+          _metricBar(c, 'RAM', '$ramUsed / $ramTotal MB ($ramPercent%)', ramPercent / 100.0, c.mint),
           const SizedBox(height: 12),
-          _metricBar('Storage', '$storageUsed / $storageTotal GB ($storagePercent%)', storagePercent / 100.0,
-              AppTheme.accentSuccess),
+          _metricBar(c, 'Storage', '$storageUsed / $storageTotal GB ($storagePercent%)', storagePercent / 100.0, c.teal),
           const SizedBox(height: 14),
           Text('$brand $model • $refreshRate Hz • Uptime $uptime',
-              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              style: TextStyle(fontSize: 12, color: c.textSecondary)),
         ],
       ),
     );
   }
 
-  Widget _metricBar(String title, String value, double pct, Color color) {
+  Widget _metricBar(ModeMintColors c, String title, String value, double pct, Color color) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(title, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-            Text(value, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+            Text(title, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+            Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
           ],
         ),
         const SizedBox(height: 6),
@@ -495,47 +649,11 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
           child: LinearProgressIndicator(
             value: pct.clamp(0.0, 1.0),
             minHeight: 6,
-            backgroundColor: AppTheme.surfaceElevated,
+            backgroundColor: c.surfaceElevated,
             color: color,
           ),
         ),
       ],
-    );
-  }
-
-  Widget _toggleTile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool isActive,
-    required Color activeColor,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: isActive ? activeColor.withValues(alpha: 0.16) : AppTheme.surfaceElevated,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: isActive ? activeColor : AppTheme.border),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: isActive ? activeColor : AppTheme.textSecondary, size: 20),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                Text(subtitle,
-                    style: TextStyle(fontSize: 11, color: isActive ? activeColor : AppTheme.textSecondary)),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
