@@ -3,6 +3,7 @@ package com.minimal.buttonassistant.button_assistant
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Service
+import android.content.pm.ServiceInfo
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -19,21 +20,18 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.*
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 /**
- * High-performance, battery-friendly foreground service that displays a minimal
- * floating assistive pill and expanded action controls.
- *
- * Designed with extensive fullscreen safeguards:
- * 1. Landscape / Fullscreen Auto-Hide: Hides automatically during landscape gaming / video playback.
- * 2. Smart Edge Docking: Contracts to an ultra-thin translucent edge sliver when idle.
- * 3. Gesture shortcuts: Swipe up/down for volume, double tap to lock immediately.
- * 4. Draggable with snap-to-edge physics.
+ * Foreground service displaying the minimal floating assistive pill and
+ * expanded quick controls, with:
+ * 1. Payment & Banking Shield: completely removes all overlay windows when PhonePe/Paytm/UPI open.
+ * 2. Flexible Positioning: Left Edge, Right Edge, and Mobile Nav Bar (Left / Center / Right).
+ * 3. Fullscreen & Gaming Safeguards: Auto-hide in landscape, smart idle docking, 30-min snooze.
  */
 class FloatingOverlayService : Service() {
 
@@ -43,9 +41,12 @@ class FloatingOverlayService : Service() {
         const val KEY_NOTIFICATION_ENABLED = "notification_enabled"
         const val KEY_HIDE_IN_LANDSCAPE = "hide_in_landscape"
         const val KEY_AUTO_DOCK_IDLE = "auto_dock_idle"
-        const val KEY_DOCK_OPACITY = "dock_opacity" // 0.1 to 1.0
-        const val KEY_ACTIVE_OPACITY = "active_opacity" // 0.3 to 1.0
+        const val KEY_DOCK_OPACITY = "dock_opacity"
+        const val KEY_ACTIVE_OPACITY = "active_opacity"
         const val KEY_PILL_SIZE = "pill_size" // small, medium, large
+        const val KEY_PILL_POSITION = "pill_position" // left_edge, right_edge, nav_left, nav_center, nav_right
+        const val KEY_NAV_BOTTOM_MARGIN_DP = "nav_bottom_margin_dp"
+        const val KEY_EDGE_Y_PERCENT = "edge_y_percent" // 0.10f .. 0.85f
         const val KEY_LAST_Y = "last_y_pos"
         const val KEY_IS_ON_RIGHT = "is_on_right"
         const val KEY_DOUBLE_TAP_LOCK = "double_tap_lock"
@@ -101,9 +102,15 @@ class FloatingOverlayService : Service() {
     private var isExpanded = false
     private var isDocked = false
     private var isTemporarilyHidden = false
+    private var isPaymentShieldActive = false
 
     private val idleTimeoutRunnable = Runnable {
         dockToEdge()
+    }
+
+    private val manualPauseExpireRunnable = Runnable {
+        prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, 0L).apply()
+        refreshOverlaysForCurrentState()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -116,21 +123,28 @@ class FloatingOverlayService : Service() {
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        // Start foreground with persistent notification
         QuickNotificationManager.createNotificationChannel(this)
-        val notification = QuickNotificationManager.buildNotification(this)
-        startForeground(QuickNotificationManager.NOTIFICATION_ID, notification)
+        val manualPaused = AppShieldConfig.isManualPaymentPauseActive(this)
+        val notification = QuickNotificationManager.buildNotification(
+            this,
+            paymentShieldActive = isPaymentShieldActive,
+            manualPaymentPause = manualPaused
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                QuickNotificationManager.NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(QuickNotificationManager.NOTIFICATION_ID, notification)
+        }
 
-        initFloatingPill()
-        updateDimOverlay()
+        refreshOverlaysForCurrentState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // If overlay was closed or config updated, re-apply
-        if (floatingPillView == null && Settings.canDrawOverlays(this)) {
-            initFloatingPill()
-        }
-        updateDimOverlay()
+        refreshOverlaysForCurrentState(forceRebuild = true)
         return START_STICKY
     }
 
@@ -144,11 +158,74 @@ class FloatingOverlayService : Service() {
                 restoreOverlay()
             }
         } else {
-            // Re-adjust pill to remain within new screen bounds
-            floatingPillView?.let {
-                snapToEdge(pillParams.x > getScreenWidth() / 2)
-            }
+            refreshOverlaysForCurrentState(forceRebuild = true)
         }
+    }
+
+    /**
+     * Called by ButtonAccessibilityService when a payment/banking app enters or leaves foreground.
+     * Completely removes all overlay windows from WindowManager so FLAG_WINDOW_IS_OBSCURED never triggers.
+     */
+    fun setPaymentShieldActive(active: Boolean, paymentPackage: String?) {
+        handler.post {
+            if (isPaymentShieldActive == active) return@post
+            isPaymentShieldActive = active
+            refreshOverlaysForCurrentState()
+        }
+    }
+
+    fun pauseForPayment(minutes: Int = 5) {
+        handler.post {
+            val until = System.currentTimeMillis() + minutes * 60_000L
+            prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, until).apply()
+            handler.removeCallbacks(manualPauseExpireRunnable)
+            handler.postDelayed(manualPauseExpireRunnable, minutes * 60_000L)
+            refreshOverlaysForCurrentState()
+        }
+    }
+
+    fun resumeFromPayment() {
+        handler.post {
+            handler.removeCallbacks(manualPauseExpireRunnable)
+            prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, 0L).apply()
+            isPaymentShieldActive = false
+            refreshOverlaysForCurrentState(forceRebuild = true)
+        }
+    }
+
+    fun refreshOverlaysForCurrentState(forceRebuild: Boolean = false) {
+        val manualPause = AppShieldConfig.isManualPaymentPauseActive(this)
+        val shieldBlocking = isPaymentShieldActive || manualPause
+
+        QuickNotificationManager.updateServiceNotification(
+            this,
+            paymentShieldActive = isPaymentShieldActive,
+            manualPaymentPause = manualPause
+        )
+
+        if (shieldBlocking) {
+            // Physically detach ALL overlay windows so PhonePe/Paytm see zero overlays
+            collapseActionPanel()
+            removePillView()
+            removeDimOverlayView()
+            return
+        }
+
+        if (forceRebuild) {
+            collapseActionPanel()
+            removePillView()
+        }
+
+        val serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false)
+        if (serviceEnabled && !isTemporarilyHidden && Settings.canDrawOverlays(this)) {
+            if (floatingPillView == null) {
+                initFloatingPill()
+            }
+        } else {
+            removePillView()
+        }
+
+        updateDimOverlay()
     }
 
     private fun hideOverlayTemporarily() {
@@ -159,17 +236,53 @@ class FloatingOverlayService : Service() {
 
     private fun restoreOverlay() {
         isTemporarilyHidden = false
-        floatingPillView?.visibility = View.VISIBLE
-        resetIdleTimer()
+        if (isPaymentShieldActive || AppShieldConfig.isManualPaymentPauseActive(this)) return
+        if (floatingPillView == null && prefs.getBoolean(KEY_SERVICE_ENABLED, false)) {
+            initFloatingPill()
+        } else {
+            floatingPillView?.visibility = View.VISIBLE
+            resetIdleTimer()
+        }
+    }
+
+    private fun getPillPosition(): String {
+        val saved = prefs.getString(KEY_PILL_POSITION, null)
+        if (saved != null) return saved
+        val legacyRight = prefs.getBoolean(KEY_IS_ON_RIGHT, true)
+        return if (legacyRight) "right_edge" else "left_edge"
+    }
+
+    private fun isNavBarPosition(pos: String): Boolean {
+        return pos == "nav_left" || pos == "nav_center" || pos == "nav_right"
+    }
+
+    private fun getPillDimensionsDp(pos: String): Pair<Int, Int> {
+        val sizePref = prefs.getString(KEY_PILL_SIZE, "medium") ?: "medium"
+        return if (isNavBarPosition(pos)) {
+            when (sizePref) {
+                "small" -> Pair(66, 30)
+                "large" -> Pair(94, 40)
+                else -> Pair(80, 34)
+            }
+        } else {
+            when (sizePref) {
+                "small" -> Pair(32, 68)
+                "large" -> Pair(44, 92)
+                else -> Pair(38, 80)
+            }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun initFloatingPill() {
         if (!Settings.canDrawOverlays(this)) return
 
-        val displayMetrics = resources.displayMetrics
-        val screenWidth = displayMetrics.widthPixels
-        val screenHeight = displayMetrics.heightPixels
+        val screenWidth = getScreenWidth()
+        val screenHeight = getScreenHeight()
+        val pos = getPillPosition()
+        val (widthDp, heightDp) = getPillDimensionsDp(pos)
+        val widthPx = dpToPx(widthDp)
+        val heightPx = dpToPx(heightDp)
 
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -178,31 +291,35 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        val sizePref = prefs.getString(KEY_PILL_SIZE, "medium") ?: "medium"
-        val (widthDp, heightDp) = when (sizePref) {
-            "small" -> Pair(32, 68)
-            "large" -> Pair(44, 92)
-            else -> Pair(38, 80)
-        }
+        val navBottomMarginDp = prefs.getInt(KEY_NAV_BOTTOM_MARGIN_DP, 10).coerceIn(0, 64)
+        val edgeYPercent = prefs.getFloat(KEY_EDGE_Y_PERCENT, 0.36f).coerceIn(0.08f, 0.85f)
+        val savedY = prefs.getInt(KEY_LAST_Y, (screenHeight * edgeYPercent).toInt())
 
         pillParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            val savedY = prefs.getInt(KEY_LAST_Y, screenHeight / 3)
-            val isOnRight = prefs.getBoolean(KEY_IS_ON_RIGHT, true)
-            x = if (isOnRight) screenWidth - dpToPx(widthDp) else 0
-            y = savedY
+            if (isNavBarPosition(pos)) {
+                gravity = Gravity.BOTTOM or Gravity.START
+                x = when (pos) {
+                    "nav_left" -> dpToPx(14)
+                    "nav_center" -> (screenWidth - widthPx) / 2
+                    else -> screenWidth - widthPx - dpToPx(14) // nav_right
+                }
+                y = dpToPx(navBottomMarginDp)
+            } else {
+                gravity = Gravity.TOP or Gravity.START
+                x = if (pos == "right_edge") screenWidth - widthPx else 0
+                y = savedY.coerceIn(dpToPx(36), (screenHeight - heightPx - dpToPx(40)).coerceAtLeast(dpToPx(40)))
+            }
         }
 
-        val pill = createPillView()
+        val pill = createPillView(pos)
         floatingPillView = pill
-
         setupPillTouchListener(pill)
 
         try {
@@ -213,65 +330,61 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    private fun createPillView(): View {
-        val sizePref = prefs.getString(KEY_PILL_SIZE, "medium") ?: "medium"
-        val (widthDp, heightDp) = when (sizePref) {
-            "small" -> Pair(32, 68)
-            "large" -> Pair(44, 92)
-            else -> Pair(38, 80)
-        }
-
+    private fun createPillView(pos: String): View {
+        val isNav = isNavBarPosition(pos)
+        val (widthDp, heightDp) = getPillDimensionsDp(pos)
         val widthPx = dpToPx(widthDp)
         val heightPx = dpToPx(heightDp)
 
         val frame = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = if (isNav) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             layoutParams = ViewGroup.LayoutParams(widthPx, heightPx)
-            setPadding(dpToPx(4), dpToPx(6), dpToPx(4), dpToPx(6))
+            setPadding(dpToPx(5), dpToPx(5), dpToPx(5), dpToPx(5))
         }
 
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpToPx(16).toFloat()
-            setColor(Color.parseColor("#EE1E293B")) // Sleek slate dark background
-            setStroke(dpToPx(1), Color.parseColor("#4464748B"))
+            cornerRadius = dpToPx(18).toFloat()
+            setColor(Color.parseColor("#EE111827"))
+            setStroke(dpToPx(1), Color.parseColor("#5538BDF8"))
         }
         frame.background = bg
 
-        // Power icon on top
         val powerIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_power)
-            setColorFilter(Color.parseColor("#F43F5E")) // Red accent
-            layoutParams = LinearLayout.LayoutParams(dpToPx(16), dpToPx(16))
+            setColorFilter(Color.parseColor("#F43F5E"))
+            layoutParams = LinearLayout.LayoutParams(dpToPx(15), dpToPx(15))
         }
 
-        // Center separator dot
         val dot = View(this).apply {
             val dotBg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#94A3B8"))
             }
             background = dotBg
-            val dotParams = LinearLayout.LayoutParams(dpToPx(3), dpToPx(3)).apply {
-                topMargin = dpToPx(4)
-                bottomMargin = dpToPx(4)
+            layoutParams = LinearLayout.LayoutParams(dpToPx(3), dpToPx(3)).apply {
+                if (isNav) {
+                    leftMargin = dpToPx(6)
+                    rightMargin = dpToPx(6)
+                } else {
+                    topMargin = dpToPx(4)
+                    bottomMargin = dpToPx(4)
+                }
             }
-            layoutParams = dotParams
         }
 
-        // Vol icon on bottom
         val volIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_vol_up)
-            setColorFilter(Color.parseColor("#38BDF8")) // Cyan accent
-            layoutParams = LinearLayout.LayoutParams(dpToPx(16), dpToPx(16))
+            setColorFilter(Color.parseColor("#38BDF8"))
+            layoutParams = LinearLayout.LayoutParams(dpToPx(15), dpToPx(15))
         }
 
         frame.addView(powerIcon)
         frame.addView(dot)
         frame.addView(volIcon)
 
-        val activeOpacity = prefs.getFloat(KEY_ACTIVE_OPACITY, 0.85f)
+        val activeOpacity = prefs.getFloat(KEY_ACTIVE_OPACITY, 0.88f)
         frame.alpha = activeOpacity
 
         return frame
@@ -287,6 +400,9 @@ class FloatingOverlayService : Service() {
         var lastTapTime: Long = 0
 
         view.setOnTouchListener { _, event ->
+            val pos = getPillPosition()
+            val isNav = isNavBarPosition(pos)
+
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     handler.removeCallbacks(idleTimeoutRunnable)
@@ -310,31 +426,35 @@ class FloatingOverlayService : Service() {
 
                     if (isDragging) {
                         pillParams.x = (initialX + dx).toInt()
-                        pillParams.y = (initialY + dy).toInt()
+                        pillParams.y = if (isNav) {
+                            // Gravity.BOTTOM: moving finger down decreases bottom margin
+                            (initialY - dy).toInt().coerceIn(0, dpToPx(120))
+                        } else {
+                            (initialY + dy).toInt()
+                        }
                         try {
                             windowManager.updateViewLayout(floatingPillView, pillParams)
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        }
                     }
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
+                    val dx = event.rawX - initialTouchX
                     val dy = event.rawY - initialTouchY
-                    val totalMove = abs(event.rawX - initialTouchX) + abs(dy)
+                    val totalMove = abs(dx) + abs(dy)
 
                     if (!isDragging && totalMove < 15) {
-                        // Tap or Double Tap
                         val now = System.currentTimeMillis()
                         val doubleTapEnabled = prefs.getBoolean(KEY_DOUBLE_TAP_LOCK, true)
 
                         if (doubleTapEnabled && (now - lastTapTime < 320)) {
-                            // Double tap detected: Quick Lock!
                             lastTapTime = 0
                             NotificationActionReceiver.triggerHapticFeedback(this)
                             ButtonAccessibilityService.instance?.lockScreen()
                         } else {
                             lastTapTime = now
-                            // Single tap: Toggle Action Panel
                             handler.postDelayed({
                                 if (lastTapTime == now) {
                                     NotificationActionReceiver.triggerHapticFeedback(this)
@@ -343,38 +463,48 @@ class FloatingOverlayService : Service() {
                             }, 200)
                         }
                     } else if (isDragging) {
-                        // Check for vertical swipe gesture without much horizontal movement
                         val swipeVolumeEnabled = prefs.getBoolean(KEY_SWIPE_VOLUME, true)
-                        val dx = abs(event.rawX - initialTouchX)
-
-                        if (swipeVolumeEnabled && dx < 30 && abs(dy) > 60) {
-                            if (dy < 0) {
-                                // Swiped UP: Volume Up
-                                NotificationActionReceiver.triggerHapticFeedback(this)
-                                audioManager.adjustVolume(
-                                    AudioManager.ADJUST_RAISE,
-                                    AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
-                                )
-                            } else {
-                                // Swiped DOWN: Volume Down
-                                NotificationActionReceiver.triggerHapticFeedback(this)
-                                audioManager.adjustVolume(
-                                    AudioManager.ADJUST_LOWER,
-                                    AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
-                                )
+                        if (swipeVolumeEnabled) {
+                            if (!isNav && abs(dx) < 30 && abs(dy) > 60) {
+                                adjustVolumeStep(raise = dy < 0)
+                            } else if (isNav && abs(dy) < 30 && abs(dx) > 60) {
+                                adjustVolumeStep(raise = dx > 0)
                             }
                         }
 
-                        // Snap to nearest side (left or right)
                         val screenWidth = getScreenWidth()
-                        val snapToRight = pillParams.x > screenWidth / 2
-                        snapToEdge(snapToRight)
-
-                        // Save position
-                        prefs.edit()
-                            .putInt(KEY_LAST_Y, pillParams.y)
-                            .putBoolean(KEY_IS_ON_RIGHT, snapToRight)
-                            .apply()
+                        if (isNav) {
+                            val pillW = floatingPillView?.width ?: dpToPx(80)
+                            val centerX = pillParams.x + pillW / 2f
+                            val newPos = when {
+                                centerX < screenWidth * 0.34f -> "nav_left"
+                                centerX > screenWidth * 0.66f -> "nav_right"
+                                else -> "nav_center"
+                            }
+                            val targetX = when (newPos) {
+                                "nav_left" -> dpToPx(14)
+                                "nav_center" -> (screenWidth - pillW) / 2
+                                else -> screenWidth - pillW - dpToPx(14)
+                            }
+                            animatePillX(targetX)
+                            val bottomDp = (pillParams.y / resources.displayMetrics.density).toInt().coerceIn(0, 64)
+                            prefs.edit()
+                                .putString(KEY_PILL_POSITION, newPos)
+                                .putInt(KEY_NAV_BOTTOM_MARGIN_DP, bottomDp)
+                                .apply()
+                        } else {
+                            val snapToRight = pillParams.x > screenWidth / 2
+                            val newPos = if (snapToRight) "right_edge" else "left_edge"
+                            snapToEdge(snapToRight)
+                            val screenHeight = getScreenHeight().coerceAtLeast(1)
+                            val yPct = (pillParams.y.toFloat() / screenHeight).coerceIn(0.08f, 0.85f)
+                            prefs.edit()
+                                .putString(KEY_PILL_POSITION, newPos)
+                                .putInt(KEY_LAST_Y, pillParams.y)
+                                .putFloat(KEY_EDGE_Y_PERCENT, yPct)
+                                .putBoolean(KEY_IS_ON_RIGHT, snapToRight)
+                                .apply()
+                        }
                     }
 
                     resetIdleTimer()
@@ -386,20 +516,32 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    private fun snapToEdge(rightSide: Boolean) {
-        val screenWidth = getScreenWidth()
-        val pillWidth = floatingPillView?.width ?: dpToPx(32)
-        val targetX = if (rightSide) screenWidth - pillWidth else 0
+    private fun adjustVolumeStep(raise: Boolean) {
+        NotificationActionReceiver.triggerHapticFeedback(this)
+        audioManager.adjustVolume(
+            if (raise) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+            AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
+        )
+    }
 
+    private fun animatePillX(targetX: Int) {
         val animator = ValueAnimator.ofInt(pillParams.x, targetX)
-        animator.duration = 200
+        animator.duration = 180
         animator.addUpdateListener { anim ->
             pillParams.x = anim.animatedValue as Int
             try {
                 windowManager.updateViewLayout(floatingPillView, pillParams)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
         animator.start()
+    }
+
+    private fun snapToEdge(rightSide: Boolean) {
+        val screenWidth = getScreenWidth()
+        val pillWidth = floatingPillView?.width ?: dpToPx(38)
+        val targetX = if (rightSide) screenWidth - pillWidth else 0
+        animatePillX(targetX)
     }
 
     private fun dockToEdge() {
@@ -408,24 +550,34 @@ class FloatingOverlayService : Service() {
         if (!autoDock) return
 
         isDocked = true
-        val dockOpacity = prefs.getFloat(KEY_DOCK_OPACITY, 0.25f)
-        val isOnRight = pillParams.x > getScreenWidth() / 2
-        val tuckDistance = if (isOnRight) dpToPx(16).toFloat() else -dpToPx(16).toFloat()
+        val dockOpacity = prefs.getFloat(KEY_DOCK_OPACITY, 0.28f)
+        val pos = getPillPosition()
 
-        floatingPillView?.animate()
-            ?.translationX(tuckDistance)
-            ?.alpha(dockOpacity)
-            ?.setDuration(300)
-            ?.start()
+        if (isNavBarPosition(pos)) {
+            floatingPillView?.animate()
+                ?.translationY(dpToPx(6).toFloat())
+                ?.alpha(dockOpacity)
+                ?.setDuration(280)
+                ?.start()
+        } else {
+            val isOnRight = pillParams.x > getScreenWidth() / 2
+            val tuckDistance = if (isOnRight) dpToPx(16).toFloat() else -dpToPx(16).toFloat()
+            floatingPillView?.animate()
+                ?.translationX(tuckDistance)
+                ?.alpha(dockOpacity)
+                ?.setDuration(280)
+                ?.start()
+        }
     }
 
     private fun undockFromEdge() {
         if (!isDocked) return
         isDocked = false
-        val activeOpacity = prefs.getFloat(KEY_ACTIVE_OPACITY, 0.85f)
+        val activeOpacity = prefs.getFloat(KEY_ACTIVE_OPACITY, 0.88f)
 
         floatingPillView?.animate()
             ?.translationX(0f)
+            ?.translationY(0f)
             ?.alpha(activeOpacity)
             ?.setDuration(150)
             ?.start()
@@ -446,7 +598,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun expandActionPanel() {
-        if (isExpanded) return
+        if (isExpanded || isPaymentShieldActive) return
         isExpanded = true
         handler.removeCallbacks(idleTimeoutRunnable)
 
@@ -462,7 +614,7 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         )
 
@@ -483,48 +635,55 @@ class FloatingOverlayService : Service() {
         actionPanelOverlayView?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
             actionPanelOverlayView = null
         }
         resetIdleTimer()
     }
 
     private fun createActionPanelLayout(): View {
-        // Full screen root to catch taps outside and dismiss
-        val root = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#33000000")) // semi-transparent backdrop
-            setOnClickListener {
-                collapseActionPanel()
-            }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#44000000"))
+            setOnClickListener { collapseActionPanel() }
         }
 
-        // Inner Card containing the buttons
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val cardBg = GradientDrawable().apply {
+            background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpToPx(22).toFloat()
-                setColor(Color.parseColor("#F81E293B")) // Material slate dark
-                setStroke(dpToPx(1), Color.parseColor("#38475A"))
+                setColor(Color.parseColor("#F5111827"))
+                setStroke(dpToPx(1), Color.parseColor("#334155"))
             }
-            background = cardBg
-            setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16))
+            setPadding(dpToPx(14), dpToPx(14), dpToPx(14), dpToPx(14))
             elevation = dpToPx(12).toFloat()
-            setOnClickListener {
-                // Prevent tap from passing to root
-            }
+            setOnClickListener {}
         }
 
-        val screenWidth = getScreenWidth()
-        val isOnRight = pillParams.x > screenWidth / 2
+        val pos = getPillPosition()
+        val isNav = isNavBarPosition(pos)
+        val screenHeight = getScreenHeight()
 
-        val cardLayoutParams = android.widget.FrameLayout.LayoutParams(
-            dpToPx(270),
+        val cardLayoutParams = FrameLayout.LayoutParams(
+            dpToPx(280),
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            gravity = if (isOnRight) (Gravity.TOP or Gravity.END) else (Gravity.TOP or Gravity.START)
-            topMargin = pillParams.y.coerceIn(dpToPx(40), resources.displayMetrics.heightPixels - dpToPx(380))
-            if (isOnRight) rightMargin = dpToPx(16) else leftMargin = dpToPx(16)
+            if (isNav) {
+                gravity = when (pos) {
+                    "nav_left" -> Gravity.BOTTOM or Gravity.START
+                    "nav_center" -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    else -> Gravity.BOTTOM or Gravity.END
+                }
+                bottomMargin = dpToPx(prefs.getInt(KEY_NAV_BOTTOM_MARGIN_DP, 10) + 54)
+                if (pos == "nav_left") leftMargin = dpToPx(14)
+                if (pos == "nav_right") rightMargin = dpToPx(14)
+            } else {
+                val isOnRight = pos == "right_edge" || pillParams.x > getScreenWidth() / 2
+                gravity = if (isOnRight) (Gravity.TOP or Gravity.END) else (Gravity.TOP or Gravity.START)
+                topMargin = pillParams.y.coerceIn(dpToPx(40), (screenHeight - dpToPx(390)).coerceAtLeast(dpToPx(60)))
+                if (isOnRight) rightMargin = dpToPx(16) else leftMargin = dpToPx(16)
+            }
         }
         card.layoutParams = cardLayoutParams
 
@@ -535,8 +694,8 @@ class FloatingOverlayService : Service() {
             setPadding(dpToPx(4), 0, dpToPx(4), dpToPx(10))
         }
         val headerTitle = TextView(this).apply {
-            text = "Controls"
-            textSize = 14f
+            text = "Quick Controls"
+            textSize = 13f
             setTextColor(Color.parseColor("#94A3B8"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f)
         }
@@ -544,128 +703,124 @@ class FloatingOverlayService : Service() {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setColorFilter(Color.parseColor("#94A3B8"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(18), dpToPx(18))
-            setOnClickListener {
-                collapseActionPanel()
-            }
+            setOnClickListener { collapseActionPanel() }
         }
         headerRow.addView(headerTitle)
         headerRow.addView(closeBtn)
         card.addView(headerRow)
 
-        // Row 1: Power & Lock
+        // Row 1: Lock & Power Menu
         val powerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dpToPx(4), 0, dpToPx(8))
+            setPadding(0, dpToPx(2), 0, dpToPx(8))
         }
-        val lockBtn = createActionButton(
-            iconRes = R.drawable.ic_lock,
-            label = "Lock Screen",
-            accentColor = Color.parseColor("#38BDF8"),
-            bgColor = Color.parseColor("#263341")
-        ) {
-            collapseActionPanel()
-            NotificationActionReceiver.triggerHapticFeedback(this)
-            ButtonAccessibilityService.instance?.lockScreen()
-        }
-
-        val powerMenuBtn = createActionButton(
-            iconRes = R.drawable.ic_power,
-            label = "Power Menu",
-            accentColor = Color.parseColor("#F43F5E"),
-            bgColor = Color.parseColor("#362533")
-        ) {
-            collapseActionPanel()
-            NotificationActionReceiver.triggerHapticFeedback(this)
-            ButtonAccessibilityService.instance?.showPowerMenu()
-        }
-        powerRow.addView(lockBtn)
-        powerRow.addView(powerMenuBtn)
+        powerRow.addView(
+            createActionButton(
+                iconRes = R.drawable.ic_lock,
+                label = "Lock Screen",
+                accentColor = Color.parseColor("#38BDF8"),
+                bgColor = Color.parseColor("#1E293B")
+            ) {
+                collapseActionPanel()
+                NotificationActionReceiver.triggerHapticFeedback(this)
+                ButtonAccessibilityService.instance?.lockScreen()
+            }
+        )
+        powerRow.addView(
+            createActionButton(
+                iconRes = R.drawable.ic_power,
+                label = "Power Menu",
+                accentColor = Color.parseColor("#F43F5E"),
+                bgColor = Color.parseColor("#2E1B28")
+            ) {
+                collapseActionPanel()
+                NotificationActionReceiver.triggerHapticFeedback(this)
+                ButtonAccessibilityService.instance?.showPowerMenu()
+            }
+        )
         card.addView(powerRow)
 
-        // Row 2: Volume Controls
+        // Row 2: Volume
         val volRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dpToPx(4), 0, dpToPx(8))
+            setPadding(0, dpToPx(2), 0, dpToPx(8))
         }
-        val volDownBtn = createActionButton(
-            iconRes = R.drawable.ic_vol_down,
-            label = "Vol -",
-            accentColor = Color.parseColor("#38BDF8"),
-            bgColor = Color.parseColor("#263341")
-        ) {
-            NotificationActionReceiver.triggerHapticFeedback(this)
-            audioManager.adjustVolume(
-                AudioManager.ADJUST_LOWER,
-                AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
-            )
-        }
-
-        val volUpBtn = createActionButton(
-            iconRes = R.drawable.ic_vol_up,
-            label = "Vol +",
-            accentColor = Color.parseColor("#38BDF8"),
-            bgColor = Color.parseColor("#263341")
-        ) {
-            NotificationActionReceiver.triggerHapticFeedback(this)
-            audioManager.adjustVolume(
-                AudioManager.ADJUST_RAISE,
-                AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
-            )
-        }
-
-        val muteBtn = createActionButton(
-            iconRes = R.drawable.ic_vol_mute,
-            label = "Mute",
-            accentColor = Color.parseColor("#F59E0B"),
-            bgColor = Color.parseColor("#383226")
-        ) {
-            NotificationActionReceiver.triggerHapticFeedback(this)
-            audioManager.adjustVolume(
-                AudioManager.ADJUST_TOGGLE_MUTE,
-                AudioManager.FLAG_SHOW_UI
-            )
-        }
-        volRow.addView(volDownBtn)
-        volRow.addView(volUpBtn)
-        volRow.addView(muteBtn)
+        volRow.addView(
+            createActionButton(
+                iconRes = R.drawable.ic_vol_down,
+                label = "Vol -",
+                accentColor = Color.parseColor("#38BDF8"),
+                bgColor = Color.parseColor("#1E293B")
+            ) {
+                adjustVolumeStep(raise = false)
+            }
+        )
+        volRow.addView(
+            createActionButton(
+                iconRes = R.drawable.ic_vol_up,
+                label = "Vol +",
+                accentColor = Color.parseColor("#38BDF8"),
+                bgColor = Color.parseColor("#1E293B")
+            ) {
+                adjustVolumeStep(raise = true)
+            }
+        )
+        volRow.addView(
+            createActionButton(
+                iconRes = R.drawable.ic_vol_mute,
+                label = "Mute",
+                accentColor = Color.parseColor("#F59E0B"),
+                bgColor = Color.parseColor("#2B251A")
+            ) {
+                NotificationActionReceiver.triggerHapticFeedback(this)
+                audioManager.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+            }
+        )
         card.addView(volRow)
 
-        // Row 3: Screenshot & Snooze for 30 min (ideal for games/videos!)
+        // Row 3: Screenshot, Pay Safe (5m), Hide 30m
         val utilityRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dpToPx(4), 0, dpToPx(4))
+            setPadding(0, dpToPx(2), 0, dpToPx(2))
         }
-
-        val screenshotBtn = createActionButton(
-            iconRes = R.drawable.ic_screenshot,
-            label = "Screenshot",
-            accentColor = Color.parseColor("#10B981"),
-            bgColor = Color.parseColor("#213831")
-        ) {
-            collapseActionPanel()
-            NotificationActionReceiver.triggerHapticFeedback(this)
-            ButtonAccessibilityService.instance?.takeScreenshot()
-        }
-
-        val snoozeBtn = createActionButton(
-            iconRes = android.R.drawable.ic_lock_power_off,
-            label = "Hide 30 min",
-            accentColor = Color.parseColor("#94A3B8"),
-            bgColor = Color.parseColor("#242F3D")
-        ) {
-            collapseActionPanel()
-            hideOverlayTemporarily()
-            // Auto restore in 30 minutes
-            handler.postDelayed({
-                restoreOverlay()
-            }, 30 * 60 * 1000L)
-        }
-
-        utilityRow.addView(screenshotBtn)
-        utilityRow.addView(snoozeBtn)
+        utilityRow.addView(
+            createActionButton(
+                iconRes = R.drawable.ic_screenshot,
+                label = "Shot",
+                accentColor = Color.parseColor("#10B981"),
+                bgColor = Color.parseColor("#162E28")
+            ) {
+                collapseActionPanel()
+                NotificationActionReceiver.triggerHapticFeedback(this)
+                ButtonAccessibilityService.instance?.takeScreenshot()
+            }
+        )
+        utilityRow.addView(
+            createActionButton(
+                iconRes = android.R.drawable.ic_lock_idle_lock,
+                label = "Pay Safe",
+                accentColor = Color.parseColor("#38BDF8"),
+                bgColor = Color.parseColor("#162A38")
+            ) {
+                collapseActionPanel()
+                pauseForPayment(5)
+            }
+        )
+        utilityRow.addView(
+            createActionButton(
+                iconRes = android.R.drawable.ic_lock_power_off,
+                label = "Hide 30m",
+                accentColor = Color.parseColor("#94A3B8"),
+                bgColor = Color.parseColor("#1E293B")
+            ) {
+                collapseActionPanel()
+                hideOverlayTemporarily()
+                handler.postDelayed({ restoreOverlay() }, 30 * 60 * 1000L)
+            }
+        )
         card.addView(utilityRow)
 
         root.addView(card)
@@ -679,27 +834,24 @@ class FloatingOverlayService : Service() {
         bgColor: Int,
         onClick: () -> Unit
     ): View {
-        val button = LinearLayout(this).apply {
+        return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
                 marginEnd = dpToPx(4)
                 marginStart = dpToPx(4)
             }
-            layoutParams = lp
-            setPadding(dpToPx(8), dpToPx(10), dpToPx(8), dpToPx(10))
-
-            val bg = GradientDrawable().apply {
+            setPadding(dpToPx(6), dpToPx(10), dpToPx(6), dpToPx(10))
+            background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dpToPx(14).toFloat()
                 setColor(bgColor)
             }
-            background = bg
 
             val icon = ImageView(context).apply {
                 setImageResource(iconRes)
                 setColorFilter(accentColor)
-                layoutParams = LinearLayout.LayoutParams(dpToPx(24), dpToPx(24))
+                layoutParams = LinearLayout.LayoutParams(dpToPx(22), dpToPx(22))
             }
 
             val text = TextView(context).apply {
@@ -707,23 +859,18 @@ class FloatingOverlayService : Service() {
                 textSize = 11f
                 setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
-                val textLp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply {
                     topMargin = dpToPx(4)
                 }
-                layoutParams = textLp
             }
 
             addView(icon)
             addView(text)
-
-            setOnClickListener {
-                onClick()
-            }
+            setOnClickListener { onClick() }
         }
-        return button
     }
 
     private fun getScreenWidth(): Int {
@@ -731,6 +878,13 @@ class FloatingOverlayService : Service() {
         @Suppress("DEPRECATION")
         windowManager.defaultDisplay.getMetrics(metrics)
         return metrics.widthPixels
+    }
+
+    private fun getScreenHeight(): Int {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getMetrics(metrics)
+        return metrics.heightPixels
     }
 
     private fun dpToPx(dp: Int): Int {
@@ -742,7 +896,11 @@ class FloatingOverlayService : Service() {
     }
 
     fun updateDimOverlay() {
-        val enabled = prefs.getBoolean(KEY_EXTRA_DIM_ENABLED, false)
+        val manualPause = AppShieldConfig.isManualPaymentPauseActive(this)
+        val enabled = prefs.getBoolean(KEY_EXTRA_DIM_ENABLED, false) &&
+            !isPaymentShieldActive &&
+            !manualPause
+
         val opacity = prefs.getFloat(KEY_EXTRA_DIM_OPACITY, 0.35f)
         if (enabled && Settings.canDrawOverlays(this)) {
             val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -758,9 +916,9 @@ class FloatingOverlayService : Service() {
                     WindowManager.LayoutParams.MATCH_PARENT,
                     layoutType,
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     alpha = opacity.coerceIn(0.05f, 0.75f)
@@ -771,23 +929,40 @@ class FloatingOverlayService : Service() {
                 try {
                     windowManager.addView(view, params)
                     dimOverlayView = view
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
             } else {
                 val params = dimOverlayView?.layoutParams as? WindowManager.LayoutParams
                 if (params != null) {
                     params.alpha = opacity.coerceIn(0.05f, 0.75f)
                     try {
                         windowManager.updateViewLayout(dimOverlayView, params)
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                    }
                 }
             }
         } else {
-            dimOverlayView?.let {
-                try {
-                    windowManager.removeView(it)
-                } catch (_: Exception) {}
-                dimOverlayView = null
+            removeDimOverlayView()
+        }
+    }
+
+    private fun removePillView() {
+        floatingPillView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
             }
+            floatingPillView = null
+        }
+    }
+
+    private fun removeDimOverlayView() {
+        dimOverlayView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+            dimOverlayView = null
         }
     }
 
@@ -798,18 +973,8 @@ class FloatingOverlayService : Service() {
         }
         handler.removeCallbacksAndMessages(null)
         collapseActionPanel()
-        floatingPillView?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (_: Exception) {}
-            floatingPillView = null
-        }
-        dimOverlayView?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (_: Exception) {}
-            dimOverlayView = null
-        }
+        removePillView()
+        removeDimOverlayView()
         super.onDestroy()
     }
 }

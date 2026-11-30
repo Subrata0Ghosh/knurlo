@@ -23,14 +23,17 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_POWER_MENU = "com.minimal.buttonassistant.ACTION_POWER_MENU"
         const val ACTION_SCREENSHOT = "com.minimal.buttonassistant.ACTION_SCREENSHOT"
         const val ACTION_TOGGLE_OVERLAY = "com.minimal.buttonassistant.ACTION_TOGGLE_OVERLAY"
+        const val ACTION_PAUSE_FOR_PAYMENT = "com.minimal.buttonassistant.ACTION_PAUSE_FOR_PAYMENT"
+        const val ACTION_RESUME_FROM_PAYMENT = "com.minimal.buttonassistant.ACTION_RESUME_FROM_PAYMENT"
 
         fun triggerHapticFeedback(context: Context) {
-            val prefs = context.getSharedPreferences("button_assistant_prefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
             if (!prefs.getBoolean("haptic_feedback", true)) return
 
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                    val vibratorManager =
+                        context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                     vibratorManager?.defaultVibrator?.vibrate(
                         VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
                     )
@@ -38,13 +41,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     @Suppress("DEPRECATION")
                     val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        vibrator?.vibrate(VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE))
+                        vibrator?.vibrate(
+                            VibrationEffect.createOneShot(25, VibrationEffect.DEFAULT_AMPLITUDE)
+                        )
                     } else {
                         @Suppress("DEPRECATION")
                         vibrator?.vibrate(25)
                     }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -114,6 +120,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
             ACTION_TOGGLE_OVERLAY -> {
                 FloatingOverlayService.toggleOverlay(context)
+            }
+            ACTION_PAUSE_FOR_PAYMENT -> {
+                FloatingOverlayService.instance?.pauseForPayment(5)
+                Toast.makeText(
+                    context,
+                    "Payment Safe Mode: Overlays paused for 5 min",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            ACTION_RESUME_FROM_PAYMENT -> {
+                FloatingOverlayService.instance?.resumeFromPayment()
+                Toast.makeText(context, "Button Assistant overlays resumed", Toast.LENGTH_SHORT).show()
             }
         }
     }

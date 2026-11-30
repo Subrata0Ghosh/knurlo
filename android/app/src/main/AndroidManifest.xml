@@ -14,10 +14,10 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
 
-    <!-- Modern Essential Utilities: Flashlight / Torch & Audio Profiles -->
-    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Modern Essential Utilities: Audio Profiles (Torch uses CameraManager.setTorchMode, no CAMERA perm needed on API 23+) -->
     <uses-feature android:name="android.hardware.camera.flash" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
 
     <application
         android:label="Button Assistant"
@@ -43,6 +43,15 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <!-- Screen shown when a scheduled blocked app or YouTube Shorts daily limit is reached -->
+        <activity
+            android:name=".BlockedAppActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <!-- Accessibility Service to perform Global Screen Lock and Power Menu actions without breaking biometric auth -->
         <service
@@ -78,6 +87,8 @@
                 <action android:name="com.minimal.buttonassistant.ACTION_LOCK" />
                 <action android:name="com.minimal.buttonassistant.ACTION_POWER_MENU" />
                 <action android:name="com.minimal.buttonassistant.ACTION_TOGGLE_OVERLAY" />
+                <action android:name="com.minimal.buttonassistant.ACTION_PAUSE_FOR_PAYMENT" />
+                <action android:name="com.minimal.buttonassistant.ACTION_RESUME_FROM_PAYMENT" />
             </intent-filter>
         </receiver>
 
@@ -89,6 +100,11 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Scheduled background wallpaper rotation receiver -->
+        <receiver
+            android:name=".WallpaperChangeReceiver"
+            android:exported="false" />
 
         <!-- Quick Settings Tiles for Quick Access from Notification Shade -->
         <service
@@ -133,6 +149,10 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
     </queries>
 </manifest>

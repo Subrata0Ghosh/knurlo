@@ -6,8 +6,7 @@ import android.content.Intent
 import android.provider.Settings
 
 /**
- * Ensures that if the user's physical buttons are dead, they don't get stranded after phone reboots.
- * Automatically restarts the Floating Button / Notification controls on device boot if previously enabled.
+ * Ensures floating button controls and scheduled wallpaper rotation resume after reboot.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -17,6 +16,10 @@ class BootReceiver : BroadcastReceiver() {
 
             if (isEnabled && Settings.canDrawOverlays(context)) {
                 FloatingOverlayService.startService(context)
+            }
+
+            if (prefs.getBoolean(WallpaperHelper.KEY_WP_ENABLED, false)) {
+                WallpaperHelper.scheduleAlarm(context)
             }
         }
     }

@@ -1,13 +1,19 @@
 package com.minimal.buttonassistant.button_assistant
 
+import android.Manifest
+import android.app.Activity
 import android.app.ActivityManager
 import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -21,18 +27,34 @@ import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.Settings
-import android.util.DisplayMetrics
+import android.util.Base64
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.Calendar
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
 
     private val CHANNEL = "com.minimal.buttonassistant/channel"
+    private val REQ_POST_NOTIFICATIONS = 4001
+    private val REQ_PICK_WALLPAPER_IMAGES = 5001
+    private val REQ_PICK_WALLPAPER_FOLDER = 5002
+    private val REQ_PICK_DAY_WALLPAPER = 5003
+    private val bgExecutor = Executors.newSingleThreadExecutor()
+
+    private var pendingPickerResult: MethodChannel.Result? = null
+    private var pendingWallpaperDay: String = "1"
+
     private var isTorchEnabled = false
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
@@ -73,33 +95,75 @@ class MainActivity : FlutterActivity() {
         val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
         val prefs = getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
 
-        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        shakeAction = prefs.getString("shake_action", "none") ?: "none"
-        updateSensorRegistration()
+        try {
+            sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            shakeAction = prefs.getString("shake_action", "none") ?: "none"
+            updateSensorRegistration()
+        } catch (_: Exception) {
+        }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "checkPermissions" -> {
-                    val a11yGranted = ButtonAccessibilityService.isAccessibilityPermissionGranted(this)
-                    val overlayGranted = Settings.canDrawOverlays(this)
-                    val notifGranted = NotificationManagerCompat.from(this).areNotificationsEnabled()
-                    val usageGranted = hasUsageStatsPermission()
-                    val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-                    val batteryIgnored = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        powerManager.isIgnoringBatteryOptimizations(packageName)
-                    } else {
-                        true
+                    val a11yGranted = try {
+                        ButtonAccessibilityService.isAccessibilityPermissionGranted(this)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val overlayGranted = try {
+                        Settings.canDrawOverlays(this)
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val notifGranted = try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                                PackageManager.PERMISSION_GRANTED &&
+                                NotificationManagerCompat.from(this).areNotificationsEnabled()
+                        } else {
+                            NotificationManagerCompat.from(this).areNotificationsEnabled()
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val usageGranted = try {
+                        hasUsageStatsPermission()
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val batteryIgnored = try {
+                        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            powerManager.isIgnoringBatteryOptimizations(packageName)
+                        } else {
+                            true
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val dndGranted = try {
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            nm.isNotificationPolicyAccessGranted
+                        } else {
+                            true
+                        }
+                    } catch (_: Exception) {
+                        false
                     }
 
                     result.success(
                         mapOf(
                             "accessibility" to a11yGranted,
+                            "accessibilityRunning" to ButtonAccessibilityService.isRunning(),
                             "overlay" to overlayGranted,
                             "notification" to notifGranted,
                             "usageStats" to usageGranted,
                             "batteryOptimization" to batteryIgnored,
-                            "serviceRunning" to FloatingOverlayService.isServiceRunning
+                            "dndAccess" to dndGranted,
+                            "serviceRunning" to FloatingOverlayService.isServiceRunning,
+                            "paymentPaused" to AppShieldConfig.isManualPaymentPauseActive(this)
                         )
                     )
                 }
@@ -133,20 +197,32 @@ class MainActivity : FlutterActivity() {
 
                 "openNotificationSettings" -> {
                     try {
-                        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                            }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                REQ_POST_NOTIFICATIONS
+                            )
+                            result.success(true)
                         } else {
-                            Intent("android.settings.APP_NOTIFICATION_SETTINGS").apply {
-                                putExtra("app_package", packageName)
-                                putExtra("app_uid", applicationInfo.uid)
-                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
+                            } else {
+                                Intent("android.settings.APP_NOTIFICATION_SETTINGS").apply {
+                                    putExtra("app_package", packageName)
+                                    putExtra("app_uid", applicationInfo.uid)
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                }
                             }
+                            startActivity(intent)
+                            result.success(true)
                         }
-                        startActivity(intent)
-                        result.success(true)
                     } catch (e: Exception) {
                         result.error("ERROR", e.localizedMessage, null)
                     }
@@ -158,6 +234,20 @@ class MainActivity : FlutterActivity() {
                             flags = Intent.FLAG_ACTIVITY_NEW_TASK
                         }
                         startActivity(intent)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("ERROR", e.localizedMessage, null)
+                    }
+                }
+
+                "openDndSettings" -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                            startActivity(intent)
+                        }
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("ERROR", e.localizedMessage, null)
@@ -181,35 +271,20 @@ class MainActivity : FlutterActivity() {
 
                 "lockScreen" -> {
                     NotificationActionReceiver.triggerHapticFeedback(this)
-                    val service = ButtonAccessibilityService.instance
-                    if (service != null) {
-                        val ok = service.lockScreen()
-                        result.success(ok)
-                    } else {
-                        result.success(false)
-                    }
+                    val ok = ButtonAccessibilityService.instance?.lockScreen() ?: false
+                    result.success(ok)
                 }
 
                 "showPowerMenu" -> {
                     NotificationActionReceiver.triggerHapticFeedback(this)
-                    val service = ButtonAccessibilityService.instance
-                    if (service != null) {
-                        val ok = service.showPowerMenu()
-                        result.success(ok)
-                    } else {
-                        result.success(false)
-                    }
+                    val ok = ButtonAccessibilityService.instance?.showPowerMenu() ?: false
+                    result.success(ok)
                 }
 
                 "takeScreenshot" -> {
                     NotificationActionReceiver.triggerHapticFeedback(this)
-                    val service = ButtonAccessibilityService.instance
-                    if (service != null) {
-                        val ok = service.takeScreenshot()
-                        result.success(ok)
-                    } else {
-                        result.success(false)
-                    }
+                    val ok = ButtonAccessibilityService.instance?.takeScreenshot() ?: false
+                    result.success(ok)
                 }
 
                 "volumeUp" -> {
@@ -247,17 +322,11 @@ class MainActivity : FlutterActivity() {
                             }
                             startActivity(panelIntent)
                         } else {
-                            audioManager.adjustVolume(
-                                AudioManager.ADJUST_SAME,
-                                AudioManager.FLAG_SHOW_UI
-                            )
+                            audioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
                         }
                         result.success(true)
                     } catch (_: Exception) {
-                        audioManager.adjustVolume(
-                            AudioManager.ADJUST_SAME,
-                            AudioManager.FLAG_SHOW_UI
-                        )
+                        audioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
                         result.success(true)
                     }
                 }
@@ -271,22 +340,12 @@ class MainActivity : FlutterActivity() {
                     } else {
                         current == 0
                     }
-                    result.success(
-                        mapOf(
-                            "current" to current,
-                            "max" to max,
-                            "isMuted" to isMuted
-                        )
-                    )
+                    result.success(mapOf("current" to current, "max" to max, "isMuted" to isMuted))
                 }
 
                 "setVolume" -> {
                     val volume = call.argument<Int>("volume") ?: 0
-                    audioManager.setStreamVolume(
-                        AudioManager.STREAM_MUSIC,
-                        volume,
-                        AudioManager.FLAG_SHOW_UI
-                    )
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, AudioManager.FLAG_SHOW_UI)
                     result.success(true)
                 }
 
@@ -323,6 +382,21 @@ class MainActivity : FlutterActivity() {
                     call.argument<String>("pillSize")?.let {
                         editor.putString(FloatingOverlayService.KEY_PILL_SIZE, it)
                     }
+                    call.argument<String>("pillPosition")?.let { pos ->
+                        editor.putString(FloatingOverlayService.KEY_PILL_POSITION, pos)
+                        if (pos == "left_edge" || pos == "right_edge") {
+                            editor.putBoolean(FloatingOverlayService.KEY_IS_ON_RIGHT, pos == "right_edge")
+                        }
+                    }
+                    call.argument<Int>("navBottomMarginDp")?.let {
+                        editor.putInt(FloatingOverlayService.KEY_NAV_BOTTOM_MARGIN_DP, it.coerceIn(0, 64))
+                    }
+                    call.argument<Double>("edgeYPercent")?.let { pct ->
+                        val clamped = pct.toFloat().coerceIn(0.08f, 0.85f)
+                        editor.putFloat(FloatingOverlayService.KEY_EDGE_Y_PERCENT, clamped)
+                        val h = resources.displayMetrics.heightPixels
+                        editor.putInt(FloatingOverlayService.KEY_LAST_Y, (h * clamped).toInt())
+                    }
                     call.argument<Boolean>("doubleTapLock")?.let {
                         editor.putBoolean(FloatingOverlayService.KEY_DOUBLE_TAP_LOCK, it)
                     }
@@ -334,22 +408,358 @@ class MainActivity : FlutterActivity() {
                     }
                     editor.apply()
 
-                    // If service is running, restart/refresh overlay
                     if (FloatingOverlayService.isServiceRunning) {
-                        FloatingOverlayService.startService(this)
+                        FloatingOverlayService.instance?.refreshOverlaysForCurrentState(forceRebuild = true)
+                            ?: FloatingOverlayService.startService(this)
                     }
                     result.success(true)
                 }
 
-                // --- Regain-Style Digital Wellbeing & Usage Stats ---
+                "getOverlayNativePosition" -> {
+                    val savedPos = prefs.getString(FloatingOverlayService.KEY_PILL_POSITION, null)
+                        ?: if (prefs.getBoolean(FloatingOverlayService.KEY_IS_ON_RIGHT, true)) "right_edge" else "left_edge"
+                    val navMargin = prefs.getInt(FloatingOverlayService.KEY_NAV_BOTTOM_MARGIN_DP, 10)
+                    val edgeY = prefs.getFloat(FloatingOverlayService.KEY_EDGE_Y_PERCENT, 0.36f).toDouble()
+                    result.success(
+                        mapOf(
+                            "pillPosition" to savedPos,
+                            "navBottomMarginDp" to navMargin,
+                            "edgeYPercent" to edgeY
+                        )
+                    )
+                }
+
+                // --- Payment Shield (PhonePe / Paytm / UPI fix) ---
+                "getPaymentShieldConfig" -> {
+                    val autoHide = prefs.getBoolean(AppShieldConfig.KEY_PAYMENT_AUTO_HIDE, true)
+                    val autoPauseA11y = prefs.getBoolean(AppShieldConfig.KEY_PAYMENT_AUTO_PAUSE_A11Y, false)
+                    val customApps = (prefs.getStringSet(AppShieldConfig.KEY_PAYMENT_CUSTOM_APPS, emptySet()) ?: emptySet()).toList()
+                    val pausedUntil = prefs.getLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, 0L)
+                    val remainingSec = ((pausedUntil - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L).toInt()
+                    result.success(
+                        mapOf(
+                            "autoHideOverlay" to autoHide,
+                            "autoPauseAccessibility" to autoPauseA11y,
+                            "customPackages" to customApps,
+                            "isManualPaused" to (remainingSec > 0),
+                            "pausedRemainingSeconds" to remainingSec
+                        )
+                    )
+                }
+
+                "savePaymentShieldConfig" -> {
+                    val autoHide = call.argument<Boolean>("autoHideOverlay") ?: true
+                    val autoPauseA11y = call.argument<Boolean>("autoPauseAccessibility") ?: false
+                    val customApps = call.argument<List<String>>("customPackages")?.toSet() ?: emptySet()
+                    prefs.edit()
+                        .putBoolean(AppShieldConfig.KEY_PAYMENT_AUTO_HIDE, autoHide)
+                        .putBoolean(AppShieldConfig.KEY_PAYMENT_AUTO_PAUSE_A11Y, autoPauseA11y)
+                        .putStringSet(AppShieldConfig.KEY_PAYMENT_CUSTOM_APPS, customApps)
+                        .apply()
+                    result.success(true)
+                }
+
+                "pauseForPayment" -> {
+                    val minutes = call.argument<Int>("minutes") ?: 5
+                    FloatingOverlayService.instance?.pauseForPayment(minutes) ?: run {
+                        val until = System.currentTimeMillis() + minutes * 60_000L
+                        prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, until).apply()
+                    }
+                    result.success(true)
+                }
+
+                "resumeFromPayment" -> {
+                    FloatingOverlayService.instance?.resumeFromPayment() ?: run {
+                        prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, 0L).apply()
+                    }
+                    result.success(true)
+                }
+
+                "pauseAccessibilityNow" -> {
+                    val service = ButtonAccessibilityService.instance
+                    if (service != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        QuickNotificationManager.showReenableAccessibilityNotification(this, "com.phonepe.app")
+                        service.disableSelf()
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+
+                // --- Installed Apps Picker ---
+                "getInstalledApps" -> {
+                    val includeIcons = call.argument<Boolean>("includeIcons") ?: false
+                    bgExecutor.execute {
+                        val apps = try {
+                            loadInstalledLaunchableApps(includeIcons)
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
+                        runOnUiThread { result.success(apps) }
+                    }
+                }
+
+                "getAppIcons" -> {
+                    val packages = call.argument<List<String>>("packages") ?: emptyList()
+                    bgExecutor.execute {
+                        val icons = loadAppIcons(packages.take(30))
+                        runOnUiThread { result.success(icons) }
+                    }
+                }
+
+                // --- App Blocker ---
+                "getAppBlockerConfig" -> {
+                    val enabled = prefs.getBoolean(AppShieldConfig.KEY_BLOCKER_ENABLED, false)
+                    val strictNow = prefs.getBoolean(AppShieldConfig.KEY_BLOCKER_STRICT_NOW, false)
+                    val blocked = (prefs.getStringSet(AppShieldConfig.KEY_BLOCKER_PACKAGES, emptySet()) ?: emptySet()).toList()
+                    val schedules = AppShieldConfig.getSchedules(this).map { s ->
+                        mapOf(
+                            "id" to s.id,
+                            "name" to s.name,
+                            "startMinutes" to s.startMinutes,
+                            "endMinutes" to s.endMinutes,
+                            "days" to s.days,
+                            "enabled" to s.enabled
+                        )
+                    }
+                    result.success(
+                        mapOf(
+                            "enabled" to enabled,
+                            "strictNow" to strictNow,
+                            "blockedPackages" to blocked,
+                            "schedules" to schedules
+                        )
+                    )
+                }
+
+                "saveAppBlockerConfig" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val strictNow = call.argument<Boolean>("strictNow") ?: false
+                    val blocked = call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet()
+                    val schedulesList = call.argument<List<Map<String, Any>>>("schedules") ?: emptyList()
+
+                    val jsonArr = JSONArray()
+                    for (item in schedulesList) {
+                        val obj = JSONObject()
+                        obj.put("id", item["id"]?.toString() ?: "")
+                        obj.put("name", item["name"]?.toString() ?: "Focus Block")
+                        obj.put("startMinutes", (item["startMinutes"] as? Number)?.toInt() ?: (9 * 60))
+                        obj.put("endMinutes", (item["endMinutes"] as? Number)?.toInt() ?: (17 * 60))
+                        obj.put("enabled", item["enabled"] as? Boolean ?: true)
+                        val daysArr = JSONArray()
+                        val daysRaw = item["days"] as? List<*> ?: listOf(1, 2, 3, 4, 5, 6, 7)
+                        for (d in daysRaw) {
+                            (d as? Number)?.let { daysArr.put(it.toInt()) }
+                        }
+                        obj.put("days", daysArr)
+                        jsonArr.put(obj)
+                    }
+
+                    prefs.edit()
+                        .putBoolean(AppShieldConfig.KEY_BLOCKER_ENABLED, enabled)
+                        .putBoolean(AppShieldConfig.KEY_BLOCKER_STRICT_NOW, strictNow)
+                        .putStringSet(AppShieldConfig.KEY_BLOCKER_PACKAGES, blocked)
+                        .putString(AppShieldConfig.KEY_BLOCKER_SCHEDULES, jsonArr.toString())
+                        .apply()
+
+                    result.success(true)
+                }
+
+                // --- All-App Short-Video Blocker & Daily Scroll Limit ---
+                "getShortsConfig" -> {
+                    AppShieldConfig.ensureShortsDateCurrent(this)
+                    result.success(
+                        mapOf(
+                            "mode" to AppShieldConfig.getShortsMode(this),
+                            "dailyLimit" to AppShieldConfig.getShortsDailyLimit(this),
+                            "countToday" to AppShieldConfig.getShortsCountToday(this),
+                            "youtubeShorts" to prefs.getBoolean(AppShieldConfig.KEY_SHORTS_YOUTUBE, true),
+                            "instagramReels" to prefs.getBoolean(AppShieldConfig.KEY_SHORTS_INSTAGRAM, true),
+                            "facebookReels" to prefs.getBoolean(AppShieldConfig.KEY_SHORTS_FACEBOOK, true),
+                            "snapchatSpotlight" to prefs.getBoolean(AppShieldConfig.KEY_SHORTS_SNAPCHAT, false),
+                            "dedicatedShortApps" to prefs.getBoolean(AppShieldConfig.KEY_SHORTS_DEDICATED, true),
+                            "customShortApps" to AppShieldConfig.getShortsCustomApps(this).toList()
+                        )
+                    )
+                }
+
+                "saveShortsConfig" -> {
+                    val mode = call.argument<String>("mode") ?: "off"
+                    val dailyLimit = (call.argument<Int>("dailyLimit") ?: 10).coerceIn(1, 200)
+                    val yt = call.argument<Boolean>("youtubeShorts") ?: true
+                    val ig = call.argument<Boolean>("instagramReels") ?: true
+                    val fb = call.argument<Boolean>("facebookReels") ?: true
+                    val snap = call.argument<Boolean>("snapchatSpotlight") ?: false
+                    val dedicated = call.argument<Boolean>("dedicatedShortApps") ?: true
+                    val customApps = call.argument<List<String>>("customShortApps")?.toSet() ?: emptySet()
+
+                    prefs.edit()
+                        .putString(AppShieldConfig.KEY_SHORTS_MODE, mode)
+                        .putInt(AppShieldConfig.KEY_SHORTS_DAILY_LIMIT, dailyLimit)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_YOUTUBE, yt)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_INSTAGRAM, ig)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_FACEBOOK, fb)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_SNAPCHAT, snap)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_DEDICATED, dedicated)
+                        .putStringSet(AppShieldConfig.KEY_SHORTS_CUSTOM_APPS, customApps)
+                        .apply()
+                    result.success(true)
+                }
+
+                "resetShortsToday" -> {
+                    prefs.edit().putInt(AppShieldConfig.KEY_SHORTS_COUNT_TODAY, 0).apply()
+                    result.success(true)
+                }
+
+                // --- Auto Wallpaper (Gallery / Folder Shuffle / Day-Wise) ---
+                "getWallpaperConfig" -> {
+                    bgExecutor.execute {
+                        val folderUri = prefs.getString(WallpaperHelper.KEY_WP_FOLDER_URI, "") ?: ""
+                        val folderCount = if (folderUri.isNotEmpty()) {
+                            WallpaperHelper.scanFolderImages(this, folderUri).size
+                        } else {
+                            0
+                        }
+                        val payload = mapOf(
+                            "enabled" to prefs.getBoolean(WallpaperHelper.KEY_WP_ENABLED, false),
+                            "mode" to (prefs.getString(WallpaperHelper.KEY_WP_MODE, "shuffle") ?: "shuffle"),
+                            "source" to (prefs.getString(WallpaperHelper.KEY_WP_SOURCE, "gallery") ?: "gallery"),
+                            "target" to (prefs.getString(WallpaperHelper.KEY_WP_TARGET, "both") ?: "both"),
+                            "intervalMinutes" to prefs.getInt(WallpaperHelper.KEY_WP_INTERVAL_MINS, 60),
+                            "shuffleRandom" to prefs.getBoolean(WallpaperHelper.KEY_WP_SHUFFLE_RANDOM, true),
+                            "galleryUris" to WallpaperHelper.getGalleryUris(this),
+                            "folderUri" to folderUri,
+                            "folderName" to (prefs.getString(WallpaperHelper.KEY_WP_FOLDER_NAME, "") ?: ""),
+                            "folderImageCount" to folderCount,
+                            "dayUris" to WallpaperHelper.getDayUris(this)
+                        )
+                        runOnUiThread { result.success(payload) }
+                    }
+                }
+
+                "saveWallpaperConfig" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val mode = call.argument<String>("mode") ?: "shuffle"
+                    val source = call.argument<String>("source") ?: "gallery"
+                    val target = call.argument<String>("target") ?: "both"
+                    val intervalMinutes = (call.argument<Int>("intervalMinutes") ?: 60).coerceAtLeast(15)
+                    val shuffleRandom = call.argument<Boolean>("shuffleRandom") ?: true
+
+                    prefs.edit()
+                        .putBoolean(WallpaperHelper.KEY_WP_ENABLED, enabled)
+                        .putString(WallpaperHelper.KEY_WP_MODE, mode)
+                        .putString(WallpaperHelper.KEY_WP_SOURCE, source)
+                        .putString(WallpaperHelper.KEY_WP_TARGET, target)
+                        .putInt(WallpaperHelper.KEY_WP_INTERVAL_MINS, intervalMinutes)
+                        .putBoolean(WallpaperHelper.KEY_WP_SHUFFLE_RANDOM, shuffleRandom)
+                        .apply()
+
+                    WallpaperHelper.scheduleAlarm(this)
+                    result.success(true)
+                }
+
+                "pickWallpaperImages" -> {
+                    pendingPickerResult?.success(null)
+                    pendingPickerResult = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                            )
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_PICK_WALLPAPER_IMAGES)
+                    } catch (_: Exception) {
+                        pendingPickerResult = null
+                        result.success(null)
+                    }
+                }
+
+                "pickWallpaperFolder" -> {
+                    pendingPickerResult?.success(null)
+                    pendingPickerResult = result
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                            )
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_PICK_WALLPAPER_FOLDER)
+                    } catch (_: Exception) {
+                        pendingPickerResult = null
+                        result.success(null)
+                    }
+                }
+
+                "pickDayWallpaper" -> {
+                    pendingPickerResult?.success(null)
+                    pendingPickerResult = result
+                    pendingWallpaperDay = call.argument<String>("day") ?: "1"
+                    try {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                            )
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQ_PICK_DAY_WALLPAPER)
+                    } catch (_: Exception) {
+                        pendingPickerResult = null
+                        result.success(null)
+                    }
+                }
+
+                "removeWallpaperImage" -> {
+                    val uri = call.argument<String>("uri") ?: ""
+                    val updated = WallpaperHelper.getGalleryUris(this).filter { it != uri }
+                    WallpaperHelper.saveGalleryUris(this, updated)
+                    result.success(updated)
+                }
+
+                "clearDayWallpaper" -> {
+                    val day = call.argument<String>("day") ?: ""
+                    val map = WallpaperHelper.getDayUris(this)
+                    map.remove(day)
+                    WallpaperHelper.saveDayUris(this, map)
+                    result.success(map)
+                }
+
+                "applyWallpaperNow" -> {
+                    bgExecutor.execute {
+                        val ok = WallpaperHelper.applyNextWallpaper(this)
+                        runOnUiThread { result.success(ok) }
+                    }
+                }
+
+                "getWallpaperThumbnails" -> {
+                    val uris = call.argument<List<String>>("uris") ?: emptyList()
+                    bgExecutor.execute {
+                        val map = mutableMapOf<String, String>()
+                        for (u in uris.take(14)) {
+                            val b64 = WallpaperHelper.getThumbnailBase64(this, u)
+                            if (b64.isNotEmpty()) map[u] = b64
+                        }
+                        runOnUiThread { result.success(map) }
+                    }
+                }
+
+                // --- Digital Wellbeing & Usage Stats ---
                 "getTodayUsageStats" -> {
-                    val stats = getTodayAppUsage()
-                    result.success(stats)
+                    result.success(getTodayAppUsage())
                 }
 
                 "getDeviceUnlockCount" -> {
-                    val count = getTodayUnlocks()
-                    result.success(count)
+                    result.success(getTodayUnlocks())
                 }
 
                 // --- Essential Android Utilities ---
@@ -392,11 +802,19 @@ class MainActivity : FlutterActivity() {
 
                 "setRingerMode" -> {
                     val mode = call.argument<Int>("mode") ?: AudioManager.RINGER_MODE_NORMAL
-                    try {
-                        audioManager.ringerMode = mode
-                        result.success(true)
-                    } catch (_: Exception) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    if (mode == AudioManager.RINGER_MODE_SILENT &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !nm.isNotificationPolicyAccessGranted
+                    ) {
                         result.success(false)
+                    } else {
+                        try {
+                            audioManager.ringerMode = mode
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
                 }
 
@@ -408,7 +826,7 @@ class MainActivity : FlutterActivity() {
                     val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else 0
                     val status = batteryStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
                     val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                            status == BatteryManager.BATTERY_STATUS_FULL
+                        status == BatteryManager.BATTERY_STATUS_FULL
                     val temp = (batteryStatus?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
 
                     result.success(
@@ -455,8 +873,7 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "getSystemDiagnostics" -> {
-                    val diagnostics = getSystemDiagnostics()
-                    result.success(diagnostics)
+                    result.success(getSystemDiagnostics())
                 }
 
                 "setExtraDim" -> {
@@ -490,6 +907,102 @@ class MainActivity : FlutterActivity() {
 
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun loadInstalledLaunchableApps(includeIcons: Boolean = false): List<Map<String, Any>> {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolveInfos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(
+                launcherIntent,
+                PackageManager.ResolveInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(launcherIntent, 0)
+        }
+
+        val seen = HashSet<String>()
+        val list = mutableListOf<Map<String, Any>>()
+
+        for (ri in resolveInfos) {
+            val pkg = ri.activityInfo?.packageName ?: continue
+            if (pkg == packageName || !seen.add(pkg)) continue
+            if (AppShieldConfig.SYSTEM_SAFE_PACKAGES.contains(pkg)) continue
+
+            val label = try {
+                ri.loadLabel(packageManager)?.toString() ?: pkg
+            } catch (_: Throwable) {
+                pkg
+            }
+            val isSocial = AppShieldConfig.SOCIAL_PACKAGE_HINTS.contains(pkg) ||
+                label.lowercase().let {
+                    it.contains("instagram") || it.contains("facebook") || it.contains("youtube") ||
+                        it.contains("snapchat") || it.contains("reddit") || it.contains("twitter") ||
+                        it.contains("tiktok") || it.contains("threads") || it.contains("moj") ||
+                        it.contains("josh") || it.contains("sharechat") || it.contains("whatsapp") ||
+                        it.contains("telegram") || it.contains("discord")
+                }
+            val isPayment = AppShieldConfig.isPaymentApp(this, pkg)
+
+            val iconBase64 = if (includeIcons) {
+                try {
+                    drawableToBase64(ri.loadIcon(packageManager))
+                } catch (_: Throwable) {
+                    ""
+                }
+            } else {
+                ""
+            }
+
+            list.add(
+                mapOf(
+                    "packageName" to pkg,
+                    "appName" to label,
+                    "isSocial" to isSocial,
+                    "isPayment" to isPayment,
+                    "icon" to iconBase64
+                )
+            )
+        }
+
+        return list.sortedWith(
+            compareByDescending<Map<String, Any>> { it["isSocial"] as Boolean }
+                .thenBy { (it["appName"] as String).lowercase() }
+        )
+    }
+
+    private fun loadAppIcons(packages: List<String>): Map<String, String> {
+        val result = mutableMapOf<String, String>()
+        for (pkg in packages) {
+            try {
+                val drawable = packageManager.getApplicationIcon(pkg)
+                val b64 = drawableToBase64(drawable)
+                if (b64.isNotEmpty()) {
+                    result[pkg] = b64
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return result
+    }
+
+    private fun drawableToBase64(drawable: Drawable): String {
+        val size = 40
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        return try {
+            val canvas = Canvas(bmp)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 80, out)
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Throwable) {
+            ""
+        } finally {
+            bmp.recycle()
         }
     }
 
@@ -534,7 +1047,7 @@ class MainActivity : FlutterActivity() {
         val aggregated = mutableMapOf<String, Long>()
         for (stat in stats) {
             val time = stat.totalTimeInForeground
-            if (time > 60000) { // More than 1 minute
+            if (time > 60000) {
                 aggregated[stat.packageName] = (aggregated[stat.packageName] ?: 0L) + time
             }
         }
@@ -579,7 +1092,6 @@ class MainActivity : FlutterActivity() {
             val event = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                // Event 15 (SCREEN_INTERACTIVE) or 18 (KEYGUARD_HIDDEN)
                 if (event.eventType == 18 || event.eventType == 15) {
                     count++
                 }
@@ -587,6 +1099,104 @@ class MainActivity : FlutterActivity() {
             (count / 2).coerceAtLeast(1)
         } catch (_: Exception) {
             0
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_PICK_WALLPAPER_IMAGES ||
+            requestCode == REQ_PICK_WALLPAPER_FOLDER ||
+            requestCode == REQ_PICK_DAY_WALLPAPER
+        ) {
+            val res = pendingPickerResult
+            pendingPickerResult = null
+
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                res?.success(null)
+                return
+            }
+
+            when (requestCode) {
+                REQ_PICK_WALLPAPER_IMAGES -> {
+                    val picked = mutableListOf<String>()
+                    val clip = data.clipData
+                    if (clip != null) {
+                        for (i in 0 until clip.itemCount) {
+                            val uri = clip.getItemAt(i).uri
+                            takePersistablePermission(uri)
+                            picked.add(uri.toString())
+                        }
+                    } else {
+                        data.data?.let { uri ->
+                            takePersistablePermission(uri)
+                            picked.add(uri.toString())
+                        }
+                    }
+                    val merged = (WallpaperHelper.getGalleryUris(this) + picked).distinct()
+                    WallpaperHelper.saveGalleryUris(this, merged)
+                    res?.success(merged)
+                }
+
+                REQ_PICK_WALLPAPER_FOLDER -> {
+                    val treeUri = data.data
+                    if (treeUri == null) {
+                        res?.success(null)
+                        return
+                    }
+                    takePersistablePermission(treeUri)
+                    val docId = try {
+                        DocumentsContract.getTreeDocumentId(treeUri)
+                    } catch (_: Exception) {
+                        treeUri.lastPathSegment ?: "Selected Folder"
+                    }
+                    val folderName = docId.substringAfterLast(':').ifBlank { "Selected Folder" }
+                    val treeStr = treeUri.toString()
+
+                    val prefs = getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
+                    prefs.edit()
+                        .putString(WallpaperHelper.KEY_WP_FOLDER_URI, treeStr)
+                        .putString(WallpaperHelper.KEY_WP_FOLDER_NAME, folderName)
+                        .putString(WallpaperHelper.KEY_WP_SOURCE, "folder")
+                        .apply()
+
+                    bgExecutor.execute {
+                        val count = WallpaperHelper.scanFolderImages(this, treeStr).size
+                        runOnUiThread {
+                            res?.success(
+                                mapOf(
+                                    "folderUri" to treeStr,
+                                    "folderName" to folderName,
+                                    "folderImageCount" to count
+                                )
+                            )
+                        }
+                    }
+                }
+
+                REQ_PICK_DAY_WALLPAPER -> {
+                    val uri = data.data
+                    if (uri == null) {
+                        res?.success(null)
+                        return
+                    }
+                    takePersistablePermission(uri)
+                    val map = WallpaperHelper.getDayUris(this)
+                    map[pendingWallpaperDay] = uri.toString()
+                    WallpaperHelper.saveDayUris(this, map)
+                    res?.success(map)
+                }
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun takePersistablePermission(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
         }
     }
 
@@ -622,7 +1232,8 @@ class MainActivity : FlutterActivity() {
                         isTorchEnabled = !isTorchEnabled
                         cameraManager.setTorchMode(cameraId, isTorchEnabled)
                     }
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
             } else if (shakeAction == "lock") {
                 ButtonAccessibilityService.instance?.lockScreen()
             }
@@ -646,11 +1257,15 @@ class MainActivity : FlutterActivity() {
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val displayMetrics = resources.displayMetrics
-        val refreshRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.mode?.refreshRate?.toInt() ?: 60
-        } else {
-            @Suppress("DEPRECATION")
-            wm.defaultDisplay.refreshRate.toInt()
+        val refreshRate = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display?.mode?.refreshRate?.toInt() ?: 60
+            } else {
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay.refreshRate.toInt()
+            }
+        } catch (_: Exception) {
+            60
         }
 
         val uptimeMs = SystemClock.elapsedRealtime()

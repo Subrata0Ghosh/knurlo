@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 
@@ -11,55 +12,43 @@ class FocusTimerScreen extends StatefulWidget {
 }
 
 class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProviderStateMixin {
-  int _totalSeconds = 25 * 60; // Default 25 min Pomodoro
+  int _subTab = 0; // 0 = Focus Timer, 1 = Screen Time
+
+  int _totalSeconds = 25 * 60;
   int _secondsRemaining = 25 * 60;
   bool _isRunning = false;
   Timer? _timer;
 
-  String _currentTag = 'Study 📚';
-  int _completedSessions = 2;
-  int _totalFocusMinutesToday = 50;
+  String _currentTag = 'Deep Work';
+  int _completedSessions = 0;
+  int _totalFocusMinutesToday = 0;
   final int _dailyGoalMinutes = 120;
-  final int _currentStreakDays = 5;
   bool _keepScreenAwake = true;
 
-  // Ambient soundscape simulation
-  bool _isPlayingAmbient = false;
-  String _selectedAmbient = 'Rain 🌧️';
-  double _ambientVolume = 0.6;
+  // Screen Time state
+  bool _hasUsagePermission = false;
+  bool _loadingUsage = true;
+  int _unlockCount = 0;
+  List<Map<String, dynamic>> _topApps = [];
+  int _totalScreenTimeMinutes = 0;
 
-  final List<String> _ambientOptions = [
-    'Rain 🌧️',
-    'Forest 🌲',
-    'Ocean 🌊',
-    'Cafe ☕',
-    'Alpha 📻',
-  ];
-
-  final List<String> _tags = [
-    'Study 📚',
-    'Deep Work ⚡',
-    'Reading 📖',
-    'Coding 💻',
-    'Creative 🎨',
+  final List<String> _tags = ['Deep Work', 'Study', 'Reading', 'Coding', 'Creative'];
+  final List<Map<String, dynamic>> _presets = [
+    {'label': 'Pomodoro', 'minutes': 25},
+    {'label': 'Deep', 'minutes': 50},
+    {'label': 'Sprint', 'minutes': 15},
+    {'label': 'Quick', 'minutes': 10},
   ];
 
   late AnimationController _pulseController;
 
-  final List<Map<String, dynamic>> _presets = [
-    {'label': 'Pomodoro', 'minutes': 25, 'tag': 'Study 📚'},
-    {'label': 'Deep Work', 'minutes': 50, 'tag': 'Deep Work ⚡'},
-    {'label': 'Sprint', 'minutes': 15, 'tag': 'Reading 📖'},
-    {'label': 'Quick', 'minutes': 10, 'tag': 'Coding 💻'},
-  ];
-
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 4),
-    )..repeat(reverse: true);
+    _pulseController = AnimationController(vsync: this, duration: const Duration(seconds: 4))
+      ..repeat(reverse: true);
+    _loadFocusStats();
+    _loadUsageStats();
   }
 
   @override
@@ -70,21 +59,68 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     super.dispose();
   }
 
+  String _todayKey() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _loadFocusStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    final today = _todayKey();
+    if (prefs.getString('focus_stats_date') != today) {
+      await prefs.setString('focus_stats_date', today);
+      await prefs.setInt('focus_sessions_today', 0);
+      await prefs.setInt('focus_minutes_today', 0);
+    }
+    if (mounted) {
+      setState(() {
+        _completedSessions = prefs.getInt('focus_sessions_today') ?? 0;
+        _totalFocusMinutesToday = prefs.getInt('focus_minutes_today') ?? 0;
+      });
+    }
+  }
+
+  Future<void> _persistFocusStats() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('focus_stats_date', _todayKey());
+    await prefs.setInt('focus_sessions_today', _completedSessions);
+    await prefs.setInt('focus_minutes_today', _totalFocusMinutesToday);
+  }
+
+  Future<void> _loadUsageStats() async {
+    setState(() => _loadingUsage = true);
+    final perms = await NativeBridge.checkPermissions();
+    final hasUsage = perms['usageStats'] ?? false;
+
+    if (hasUsage) {
+      final stats = await NativeBridge.getTodayUsageStats();
+      final unlocks = await NativeBridge.getDeviceUnlockCount();
+      final total = stats.fold<int>(0, (sum, item) => sum + ((item['minutes'] as int?) ?? 0));
+      if (mounted) {
+        setState(() {
+          _hasUsagePermission = true;
+          _topApps = stats;
+          _unlockCount = unlocks;
+          _totalScreenTimeMinutes = total;
+          _loadingUsage = false;
+        });
+      }
+    } else if (mounted) {
+      setState(() {
+        _hasUsagePermission = false;
+        _loadingUsage = false;
+      });
+    }
+  }
+
   void _startTimer() {
     _timer?.cancel();
-    setState(() {
-      _isRunning = true;
-    });
+    setState(() => _isRunning = true);
+    if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
 
-    if (_keepScreenAwake) {
-      NativeBridge.setKeepScreenOn(true);
-    }
-
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_secondsRemaining > 0) {
-        setState(() {
-          _secondsRemaining--;
-        });
+        setState(() => _secondsRemaining--);
       } else {
         _timer?.cancel();
         _onSessionComplete();
@@ -94,9 +130,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
 
   void _pauseTimer() {
     _timer?.cancel();
-    setState(() {
-      _isRunning = false;
-    });
+    setState(() => _isRunning = false);
     NativeBridge.setKeepScreenOn(false);
   }
 
@@ -111,7 +145,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     NativeBridge.setKeepScreenOn(false);
   }
 
-  void _onSessionComplete() {
+  Future<void> _onSessionComplete() async {
     final mins = _totalSeconds ~/ 60;
     setState(() {
       _isRunning = false;
@@ -120,26 +154,26 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       _secondsRemaining = _totalSeconds;
     });
     NativeBridge.setKeepScreenOn(false);
+    await _persistFocusStats();
 
+    if (!mounted) return;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
         title: const Row(
           children: [
-            Icon(Icons.stars_rounded, color: AppTheme.accentSuccess, size: 28),
+            Icon(Icons.stars_rounded, color: AppTheme.accentSuccess, size: 26),
             SizedBox(width: 10),
             Text('Session Complete!'),
           ],
         ),
-        content: Text(
-          'Great job! You stayed focused for $mins minutes on $_currentTag.\nTake a 5-minute break and breathe.',
-        ),
+        content: Text('Completed $mins minutes of $_currentTag.'),
         actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentSuccess),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentSuccess, foregroundColor: Colors.black),
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Awesome', style: TextStyle(color: Colors.black)),
+            child: const Text('Nice'),
           ),
         ],
       ),
@@ -152,348 +186,226 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     return '$m:$s';
   }
 
+  String _formatDuration(int totalMinutes) {
+    final hours = totalMinutes ~/ 60;
+    final mins = totalMinutes % 60;
+    return hours > 0 ? '${hours}h ${mins}m' : '${mins}m';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final progress = _totalSeconds > 0 ? (_totalSeconds - _secondsRemaining) / _totalSeconds : 0.0;
-
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-          children: [
-            _buildHeader(),
-            const SizedBox(height: 18),
-            _buildDailyGoalProgress(),
-            const SizedBox(height: 20),
-            _buildCircularTimer(progress),
-            const SizedBox(height: 20),
-            _buildControlButtons(),
-            const SizedBox(height: 20),
-            _buildPresetsRow(),
-            const SizedBox(height: 18),
-            _buildAmbientSoundCard(),
-            const SizedBox(height: 18),
-            _buildDailyFocusSummary(),
-            const SizedBox(height: 20),
-          ],
-        ),
+      appBar: AppBar(
+        title: const Text('Focus & Wellbeing'),
+        actions: [
+          if (_subTab == 0)
+            IconButton(
+              icon: const Icon(Icons.self_improvement_rounded, color: AppTheme.accentSuccess),
+              tooltip: 'Box Breathing',
+              onPressed: _showGuidedBreathingModal,
+            )
+          else
+            IconButton(
+              icon: const Icon(Icons.refresh_rounded, color: AppTheme.textSecondary),
+              onPressed: _loadUsageStats,
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 0, icon: Icon(Icons.timer_rounded, size: 17), label: Text('Focus Timer')),
+                ButtonSegment(value: 1, icon: Icon(Icons.donut_large_rounded, size: 17), label: Text('Screen Time')),
+              ],
+              selected: {_subTab},
+              onSelectionChanged: (sel) {
+                setState(() => _subTab = sel.first);
+                if (sel.first == 1) _loadUsageStats();
+              },
+            ),
+          ),
+          Expanded(
+            child: _subTab == 0 ? _buildTimerView() : _buildScreenTimeView(),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildHeader() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildTimerView() {
+    final progress = _totalSeconds > 0 ? (_totalSeconds - _secondsRemaining) / _totalSeconds : 0.0;
+    final goalPercent = (_totalFocusMinutesToday / _dailyGoalMinutes).clamp(0.0, 1.0);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        // Header row: Tag & Caffeine toggle
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             InkWell(
               onTap: _showTagPicker,
               borderRadius: BorderRadius.circular(12),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppTheme.accentSuccess.withValues(alpha: 0.15),
+                  color: AppTheme.accentSuccess.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.accentSuccess.withValues(alpha: 0.3)),
+                  border: Border.all(color: AppTheme.accentSuccess.withValues(alpha: 0.35)),
                 ),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      _currentTag,
-                      style: const TextStyle(
-                        color: AppTheme.accentSuccess,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    Text(_currentTag,
+                        style: const TextStyle(color: AppTheme.accentSuccess, fontSize: 13, fontWeight: FontWeight.w700)),
                     const SizedBox(width: 4),
-                    const Icon(Icons.arrow_drop_down_rounded, color: AppTheme.accentSuccess, size: 18),
+                    const Icon(Icons.keyboard_arrow_down_rounded, color: AppTheme.accentSuccess, size: 18),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 6),
-            const Text(
-              'Regain Study Timer',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: AppTheme.textPrimary,
-                letterSpacing: -0.5,
-              ),
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            // Guided Breathing Pill
-            InkWell(
-              onTap: _showGuidedBreathingModal,
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppTheme.surfaceElevated,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppTheme.border),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.self_improvement_rounded, color: AppTheme.accentSuccess, size: 18),
-                    SizedBox(width: 5),
-                    Text(
-                      'Breathe',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton(
-              icon: Icon(
-                _keepScreenAwake ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
-                color: _keepScreenAwake ? AppTheme.accentWarning : AppTheme.textSecondary,
-              ),
-              tooltip: 'Caffeine / Keep Screen Awake',
-              onPressed: () {
-                setState(() {
-                  _keepScreenAwake = !_keepScreenAwake;
-                });
-                if (_isRunning) {
-                  NativeBridge.setKeepScreenOn(_keepScreenAwake);
-                }
+            FilterChip(
+              label: const Text('Keep Awake', style: TextStyle(fontSize: 12)),
+              selected: _keepScreenAwake,
+              selectedColor: AppTheme.accentWarning.withValues(alpha: 0.2),
+              onSelected: (v) {
+                setState(() => _keepScreenAwake = v);
+                if (_isRunning) NativeBridge.setKeepScreenOn(v);
               },
             ),
           ],
         ),
-      ],
-    );
-  }
+        const SizedBox(height: 18),
 
-  // --- Regain Habit Streak & Daily Goal ---
-  Widget _buildDailyGoalProgress() {
-    final goalPercent = (_totalFocusMinutesToday / _dailyGoalMinutes).clamp(0.0, 1.0);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // Circular Timer
+        Center(
+          child: Stack(
+            alignment: Alignment.center,
             children: [
-              Row(
+              AnimatedBuilder(
+                animation: _pulseController,
+                builder: (_, _) {
+                  final scale = _isRunning ? (1.0 + _pulseController.value * 0.04) : 1.0;
+                  return Transform.scale(
+                    scale: scale,
+                    child: Container(
+                      width: 230,
+                      height: 230,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppTheme.accentSuccess.withValues(alpha: _isRunning ? 0.24 : 0.08),
+                            blurRadius: 28,
+                            spreadRadius: 4,
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+              SizedBox(
+                width: 220,
+                height: 220,
+                child: CircularProgressIndicator(
+                  value: progress,
+                  strokeWidth: 11,
+                  backgroundColor: AppTheme.surfaceElevated,
+                  valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.accentSuccess),
+                  strokeCap: StrokeCap.round,
+                ),
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('🔥', style: TextStyle(fontSize: 16)),
-                  const SizedBox(width: 6),
                   Text(
-                    '$_currentStreakDays Day Streak',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.textPrimary),
+                    _formatTime(_secondsRemaining),
+                    style: const TextStyle(
+                      fontSize: 46,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                      color: AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _isRunning ? 'Stay in flow' : 'Ready',
+                    style: const TextStyle(fontSize: 12.5, color: AppTheme.textSecondary),
                   ),
                 ],
               ),
-              Text(
-                '$_totalFocusMinutesToday / $_dailyGoalMinutes min (${(goalPercent * 100).toInt()}%)',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: AppTheme.accentSuccess),
-              ),
             ],
           ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: goalPercent,
-              minHeight: 7,
-              backgroundColor: AppTheme.surfaceElevated,
-              color: AppTheme.accentSuccess,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+        ),
+        const SizedBox(height: 20),
 
-  Widget _buildCircularTimer(double progress) {
-    return Center(
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Ambient pulse circle
-          AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, child) {
-              final scale = _isRunning ? (1.0 + _pulseController.value * 0.04) : 1.0;
-              return Transform.scale(
-                scale: scale,
-                child: Container(
-                  width: 250,
-                  height: 250,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppTheme.accentSuccess.withValues(alpha: _isRunning ? 0.28 : 0.09),
-                        blurRadius: 30,
-                        spreadRadius: 6,
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-          // Progress Ring
-          SizedBox(
-            width: 240,
-            height: 240,
-            child: CircularProgressIndicator(
-              value: progress,
-              strokeWidth: 12,
-              backgroundColor: AppTheme.surfaceElevated,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppTheme.accentSuccess),
-              strokeCap: StrokeCap.round,
+        // Controls
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+              iconSize: 26,
+              icon: const Icon(Icons.refresh_rounded, color: AppTheme.textSecondary),
+              onPressed: () => _resetTimer(),
             ),
-          ),
-          // Inner content
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _formatTime(_secondsRemaining),
-                style: const TextStyle(
-                  fontSize: 50,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -1,
-                  color: AppTheme.textPrimary,
+            const SizedBox(width: 20),
+            InkWell(
+              borderRadius: BorderRadius.circular(34),
+              onTap: _isRunning ? _pauseTimer : _startTimer,
+              child: Container(
+                width: 68,
+                height: 68,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.accentSuccess,
+                ),
+                child: Icon(
+                  _isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.black,
+                  size: 36,
                 ),
               ),
-              const SizedBox(height: 6),
-              InkWell(
-                onTap: _showGuidedBreathingModal,
-                borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.spa_rounded, size: 14, color: AppTheme.accentSuccess),
-                      const SizedBox(width: 5),
-                      Text(
-                        _isRunning ? 'In the Flow' : 'Take a breath',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildControlButtons() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        IconButton(
-          iconSize: 28,
-          icon: const Icon(Icons.refresh_rounded, color: AppTheme.textSecondary),
-          onPressed: () => _resetTimer(),
-        ),
-        const SizedBox(width: 20),
-        InkWell(
-          borderRadius: BorderRadius.circular(32),
-          onTap: _isRunning ? _pauseTimer : _startTimer,
-          child: Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: AppTheme.accentSuccess,
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.accentSuccess.withValues(alpha: 0.4),
-                  blurRadius: 18,
-                  spreadRadius: 3,
-                ),
-              ],
             ),
-            child: Icon(
-              _isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: Colors.black,
-              size: 38,
+            const SizedBox(width: 20),
+            IconButton(
+              iconSize: 26,
+              icon: const Icon(Icons.tune_rounded, color: AppTheme.textSecondary),
+              onPressed: _showCustomDurationDialog,
             ),
-          ),
+          ],
         ),
-        const SizedBox(width: 20),
-        IconButton(
-          iconSize: 28,
-          icon: const Icon(Icons.edit_calendar_rounded, color: AppTheme.textSecondary),
-          onPressed: _showCustomDurationDialog,
-        ),
-      ],
-    );
-  }
+        const SizedBox(height: 22),
 
-  Widget _buildPresetsRow() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Focus Modes',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-        ),
-        const SizedBox(height: 10),
+        // Presets
         Row(
           children: _presets.map((preset) {
-            final isSelected = (_totalSeconds ~/ 60) == preset['minutes'];
+            final mins = preset['minutes'] as int;
+            final isSelected = (_totalSeconds ~/ 60) == mins;
             return Expanded(
               child: GestureDetector(
-                onTap: () {
-                  setState(() {
-                    _currentTag = preset['tag'];
-                  });
-                  _resetTimer(preset['minutes'] as int);
-                },
+                onTap: () => _resetTimer(mins),
                 child: Container(
                   margin: const EdgeInsets.symmetric(horizontal: 4),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
                   decoration: BoxDecoration(
-                    color: isSelected ? AppTheme.accentSuccess.withValues(alpha: 0.15) : AppTheme.surface,
+                    color: isSelected ? AppTheme.accentSuccess.withValues(alpha: 0.16) : AppTheme.surface,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isSelected ? AppTheme.accentSuccess : AppTheme.border,
-                      width: isSelected ? 1.5 : 1.0,
-                    ),
+                    border: Border.all(color: isSelected ? AppTheme.accentSuccess : AppTheme.border),
                   ),
                   child: Column(
                     children: [
-                      Text(
-                        '${preset['minutes']}m',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: isSelected ? AppTheme.accentSuccess : AppTheme.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        preset['label'],
-                        style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                      ),
+                      Text('${mins}m',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected ? AppTheme.accentSuccess : AppTheme.textPrimary,
+                          )),
+                      Text(preset['label'] as String,
+                          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
                     ],
                   ),
                 ),
@@ -501,131 +413,173 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
             );
           }).toList(),
         ),
-      ],
-    );
-  }
+        const SizedBox(height: 18),
 
-  // --- Ambient Study Soundscapes ---
-  Widget _buildAmbientSoundCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        // Daily Focus Progress
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: AppTheme.cardDecoration(),
+          child: Column(
             children: [
-              const Row(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Icon(Icons.headphones_rounded, color: AppTheme.accentSuccess, size: 20),
-                  SizedBox(width: 8),
-                  Text(
-                    'Study Soundscapes',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                  ),
+                  Text('Today: $_totalFocusMinutesToday / $_dailyGoalMinutes min',
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: AppTheme.textPrimary)),
+                  Text('$_completedSessions sessions',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: AppTheme.accentSuccess)),
                 ],
               ),
-              Switch(
-                value: _isPlayingAmbient,
-                activeThumbColor: AppTheme.accentSuccess,
-                onChanged: (val) {
-                  setState(() => _isPlayingAmbient = val);
-                },
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: goalPercent,
+                  minHeight: 7,
+                  backgroundColor: AppTheme.surfaceElevated,
+                  color: AppTheme.accentSuccess,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _ambientOptions.map((opt) {
-                final isSelected = _selectedAmbient == opt;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(opt),
-                    selected: isSelected,
-                    selectedColor: AppTheme.accentSuccess.withValues(alpha: 0.2),
-                    backgroundColor: AppTheme.surfaceElevated,
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      color: isSelected ? AppTheme.accentSuccess : AppTheme.textSecondary,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    ),
-                    onSelected: (sel) {
-                      if (sel) {
-                        setState(() {
-                          _selectedAmbient = opt;
-                          _isPlayingAmbient = true;
-                        });
-                      }
-                    },
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          if (_isPlayingAmbient) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Icon(Icons.volume_down_rounded, size: 18, color: AppTheme.textSecondary),
-                Expanded(
-                  child: Slider(
-                    value: _ambientVolume,
-                    min: 0.0,
-                    max: 1.0,
-                    activeColor: AppTheme.accentSuccess,
-                    inactiveColor: AppTheme.surfaceElevated,
-                    onChanged: (v) => setState(() => _ambientVolume = v),
-                  ),
-                ),
-                Text('${(_ambientVolume * 100).toInt()}%', style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDailyFocusSummary() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildSummaryCol('Focused Today', '$_totalFocusMinutesToday mins', Icons.timer_rounded),
-          Container(width: 1, height: 40, color: AppTheme.border),
-          _buildSummaryCol('Sessions', '$_completedSessions completed', Icons.check_circle_rounded),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryCol(String label, String value, IconData icon) {
-    return Row(
-      children: [
-        Icon(icon, color: AppTheme.accentSuccess, size: 22),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-            Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
-          ],
         ),
       ],
+    );
+  }
+
+  Widget _buildScreenTimeView() {
+    if (_loadingUsage) {
+      return const Center(child: CircularProgressIndicator(color: AppTheme.primaryVolume));
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadUsageStats,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
+        children: [
+          if (!_hasUsagePermission)
+            Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.all(16),
+              decoration: AppTheme.cardDecoration(
+                color: AppTheme.accentWarning.withValues(alpha: 0.1),
+                borderColor: AppTheme.accentWarning.withValues(alpha: 0.35),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Usage Access Needed',
+                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.accentWarning)),
+                  const SizedBox(height: 4),
+                  const Text('Grant Usage Access to view daily screen time and unlocks.',
+                      style: TextStyle(fontSize: 12.5, color: AppTheme.textSecondary)),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: AppTheme.accentWarning, foregroundColor: Colors.black),
+                    onPressed: NativeBridge.openUsageSettings,
+                    child: const Text('Grant Usage Access'),
+                  ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              Expanded(
+                child: _statCard(
+                  icon: Icons.timer_rounded,
+                  color: AppTheme.primaryVolume,
+                  value: _formatDuration(_totalScreenTimeMinutes),
+                  label: 'Screen Time Today',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _statCard(
+                  icon: Icons.lock_open_rounded,
+                  color: AppTheme.accentSuccess,
+                  value: '$_unlockCount',
+                  label: 'Unlocks Today',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: AppTheme.cardDecoration(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Top Apps Today',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+                const SizedBox(height: 12),
+                if (_topApps.isEmpty)
+                  const Text('No app usage recorded yet.',
+                      style: TextStyle(fontSize: 13, color: AppTheme.textSecondary))
+                else
+                  ..._topApps.map((app) {
+                    final mins = (app['minutes'] as int?) ?? 0;
+                    final maxMins = ((_topApps.first['minutes'] as int?) ?? 1).clamp(1, 99999);
+                    final pct = (mins / maxMins).clamp(0.05, 1.0);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  (app['appName'] as String?) ?? 'App',
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(_formatDuration(mins),
+                                  style: const TextStyle(
+                                      fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryVolume)),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          LinearProgressIndicator(
+                            value: pct,
+                            minHeight: 6,
+                            backgroundColor: AppTheme.surfaceElevated,
+                            color: AppTheme.primaryVolume,
+                            borderRadius: BorderRadius.circular(3),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statCard({
+    required IconData icon,
+    required Color color,
+    required String value,
+    required String label,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: AppTheme.cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(height: 10),
+          Text(value, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+          const SizedBox(height: 2),
+          Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        ],
+      ),
     );
   }
 
@@ -635,24 +589,19 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       backgroundColor: AppTheme.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Select Focus Tag', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
-            const SizedBox(height: 14),
-            ..._tags.map(
-              (tag) => ListTile(
-                title: Text(tag, style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w600)),
-                trailing: _currentTag == tag ? const Icon(Icons.check_rounded, color: AppTheme.accentSuccess) : null,
-                onTap: () {
-                  setState(() => _currentTag = tag);
-                  Navigator.pop(ctx);
-                },
-              ),
-            ),
-          ],
+          children: _tags
+              .map((tag) => ListTile(
+                    title: Text(tag, style: const TextStyle(color: AppTheme.textPrimary, fontWeight: FontWeight.w600)),
+                    trailing: _currentTag == tag ? const Icon(Icons.check_rounded, color: AppTheme.accentSuccess) : null,
+                    onTap: () {
+                      setState(() => _currentTag = tag);
+                      Navigator.pop(ctx);
+                    },
+                  ))
+              .toList(),
         ),
       ),
     );
@@ -664,55 +613,50 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppTheme.surface,
-        title: const Text('Custom Focus Duration'),
+        title: const Text('Focus Duration'),
         content: StatefulBuilder(
-          builder: (ctx, setDialogState) => Column(
+          builder: (_, setModal) => Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('$customMins minutes', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.accentSuccess)),
+              Text('$customMins min',
+                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.accentSuccess)),
               Slider(
-                value: customMins.toDouble(),
+                value: customMins.toDouble().clamp(5, 120),
                 min: 5,
                 max: 120,
                 divisions: 23,
                 activeColor: AppTheme.accentSuccess,
-                onChanged: (val) {
-                  setDialogState(() {
-                    customMins = val.toInt();
-                  });
-                },
+                onChanged: (v) => setModal(() => customMins = v.toInt()),
               ),
             ],
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentSuccess),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.accentSuccess, foregroundColor: Colors.black),
             onPressed: () {
               Navigator.pop(ctx);
               _resetTimer(customMins);
             },
-            child: const Text('Set Timer', style: TextStyle(color: Colors.black)),
+            child: const Text('Set'),
           ),
         ],
       ),
     );
   }
 
-  // --- Guided Box Breathing Modal (Regain Core) ---
   void _showGuidedBreathingModal() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.background,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => const _GuidedBreathingSheet(),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => const _GuidedBreathingSheet(),
     );
   }
 }
 
-// Stateful Box Breathing Widget with Animated Cycle
 class _GuidedBreathingSheet extends StatefulWidget {
   const _GuidedBreathingSheet();
 
@@ -722,42 +666,26 @@ class _GuidedBreathingSheet extends StatefulWidget {
 
 class _GuidedBreathingSheetState extends State<_GuidedBreathingSheet> with SingleTickerProviderStateMixin {
   late AnimationController _breatheController;
-  int _phase = 0; // 0=Inhale (4s), 1=Hold (4s), 2=Exhale (4s), 3=Rest (4s)
+  int _phase = 0;
   Timer? _phaseTimer;
   int _secondsLeftInPhase = 4;
 
-  final List<String> _phaseTitles = ['Inhale Slowly', 'Hold Gently', 'Exhale Calmly', 'Rest & Center'];
-  final List<String> _phaseSubtitles = [
-    'Fill your lungs with fresh air',
-    'Stay peaceful and steady',
-    'Release all stress and tension',
-    'Feel grounded in the moment',
-  ];
+  final List<String> _phaseTitles = ['Inhale Slowly', 'Hold Gently', 'Exhale Calmly', 'Rest'];
 
   @override
   void initState() {
     super.initState();
-    _breatheController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 4),
-    );
-    _startCycle();
-  }
-
-  void _startCycle() {
+    _breatheController = AnimationController(vsync: this, duration: const Duration(seconds: 4));
     _breatheController.forward(from: 0.0);
-    _phaseTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+    _phaseTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_secondsLeftInPhase > 1) {
         setState(() => _secondsLeftInPhase--);
       } else {
         setState(() {
           _phase = (_phase + 1) % 4;
           _secondsLeftInPhase = 4;
-          if (_phase == 0) {
-            _breatheController.forward(from: 0.0);
-          } else if (_phase == 2) {
-            _breatheController.reverse(from: 1.0);
-          }
+          if (_phase == 0) _breatheController.forward(from: 0.0);
+          if (_phase == 2) _breatheController.reverse(from: 1.0);
         });
       }
     });
@@ -773,98 +701,49 @@ class _GuidedBreathingSheetState extends State<_GuidedBreathingSheet> with Singl
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 44,
-            height: 5,
-            decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(10)),
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            '4-4-4 Box Breathing',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Calm your dopamine receptors before studying',
-            style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 36),
-          // Expanding / Contracting circle
+          Container(width: 40, height: 4, decoration: BoxDecoration(color: AppTheme.border, borderRadius: BorderRadius.circular(10))),
+          const SizedBox(height: 20),
+          const Text('4-4-4 Box Breathing',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+          const SizedBox(height: 28),
           AnimatedBuilder(
             animation: _breatheController,
-            builder: (ctx, child) {
+            builder: (_, _) {
               final val = (_phase == 0)
                   ? _breatheController.value
                   : (_phase == 1)
                       ? 1.0
                       : (_phase == 2)
-                          ? (1.0 - _breatheController.value)
+                          ? _breatheController.value
                           : 0.0;
-              final size = 160.0 + (val * 80.0);
-
+              final size = 110 + (val * 70);
               return Container(
-                width: 260,
-                height: 260,
+                width: 190,
+                height: 190,
                 alignment: Alignment.center,
                 child: Container(
                   width: size,
                   height: size,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        AppTheme.accentSuccess.withValues(alpha: 0.35),
-                        AppTheme.accentSuccess.withValues(alpha: 0.05),
-                      ],
-                    ),
-                    border: Border.all(color: AppTheme.accentSuccess, width: 3),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppTheme.accentSuccess.withValues(alpha: 0.3),
-                        blurRadius: 24,
-                        spreadRadius: 4,
-                      ),
-                    ],
+                    color: AppTheme.accentSuccess.withValues(alpha: 0.16),
+                    border: Border.all(color: AppTheme.accentSuccess, width: 2.5),
                   ),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '$_secondsLeftInPhase',
-                          style: const TextStyle(fontSize: 44, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
-                        ),
-                        Text(
-                          _phaseTitles[_phase],
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.accentSuccess),
-                        ),
-                      ],
-                    ),
-                  ),
+                  alignment: Alignment.center,
+                  child: Text('$_secondsLeftInPhase',
+                      style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
                 ),
               );
             },
           ),
-          const SizedBox(height: 24),
-          Text(
-            _phaseSubtitles[_phase],
-            style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary),
-          ),
-          const SizedBox(height: 36),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.accentSuccess,
-              minimumSize: const Size.fromHeight(50),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            ),
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Finished & Ready to Focus', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
+          Text(_phaseTitles[_phase],
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.accentSuccess)),
+          const SizedBox(height: 20),
         ],
       ),
     );

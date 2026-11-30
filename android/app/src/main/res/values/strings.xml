@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Button Assistant</string>
     <string name="accessibility_service_label">Button Assistant Key Helper</string>
-    <string name="accessibility_service_description">Used exclusively to lock the screen, show the power menu, and adjust volume on devices with worn or broken physical buttons. Button Assistant never collects, stores, or transmits any personal data.</string>
+    <string name="accessibility_service_description">Used for virtual Lock/Power/Screenshot keys, hiding overlays during PhonePe/Paytm/banking payments, scheduled app blocking, and YouTube Shorts limits. Never reads or stores personal data or payment screens.</string>
     
     <string name="notification_channel_name">Button Controls</string>
     <string name="notification_channel_desc">Persistent quick access controls for Volume and Power buttons</string>
