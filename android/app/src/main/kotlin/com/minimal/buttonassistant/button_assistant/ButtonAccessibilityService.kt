@@ -342,7 +342,7 @@ class ButtonAccessibilityService : AccessibilityService() {
             launchBlockedScreen(
                 badge = "WEBSITE BLOCKER",
                 title = "$matchedRule Blocked",
-                subtitle = "This specific website is restricted by ModeMint.\nOther websites and study browsing remain accessible.",
+                subtitle = "This specific website is restricted by Azovyn.\nOther websites and study browsing remain accessible.",
                 isShorts = false
             )
         }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_branding.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -57,11 +58,11 @@ class _PermissionCentreScreenState extends State<PermissionCentreScreen> with Wi
         context,
         icon: Icons.accessibility_new_rounded,
         title: 'Accessibility Service Disclosure',
-        body: 'ModeMint uses Android AccessibilityService strictly on-device for:\n'
+        body: '${AppBranding.appName} uses Android AccessibilityService strictly on-device for:\n'
             '• Virtual Lock Screen, Power Menu, and Screenshot actions.\n'
             '• Detecting PhonePe, Paytm, GPay & banking apps so overlays hide automatically.\n'
             '• Enforcing your App Blocker schedules, Website Blocker & Short-Video Guard.\n\n'
-            'What ModeMint accesses: Active foreground app package name, blocked browser URL bar domain when Website Blocker is enabled, and short-video player view IDs when blocking is enabled. Payment apps are never inspected.\n'
+            'What ${AppBranding.appName} accesses: Active foreground app package name, blocked browser URL bar domain when Website Blocker is enabled, and short-video player view IDs when blocking is enabled. Payment apps are never inspected.\n'
             'Data sharing: None. No screen text, passwords, or personal data are collected, recorded, or transmitted.',
         confirmLabel: 'I Agree & Open Settings',
       );
@@ -170,29 +171,29 @@ class _PermissionCentreScreenState extends State<PermissionCentreScreen> with Wi
 
                   PermissionStatusCard(
                     title: 'Accessibility Service',
-                    dependentFeature: 'Virtual Lock/Power/Screenshot, Payment Shield, App Blocker & Shorts Guard',
-                    reason: 'Executes system key actions without root and detects foreground apps safely.',
+                    dependentFeature: 'Virtual Lock/Power/Screenshot, Payment Shield, App/Website Blocker & Shorts Guard',
+                    reason: 'Executes system key actions without root and detects foreground apps/browser domains safely. If denied: lock/power shortcuts and automatic blockers remain paused.',
                     isGranted: a11y,
                     onAction: _handleEnableAccessibility,
                     manualTip:
-                        'If Accessibility is greyed out on Android 13+, open Settings → Apps → ModeMint → ⋮ menu → "Allow restricted settings", then return to Accessibility.',
+                        'If Accessibility is greyed out on Android 13+, open Settings → Apps → ${AppBranding.appName} → ⋮ menu → "Allow restricted settings", then return to Accessibility.',
                   ),
                   const SizedBox(height: 12),
 
                   PermissionStatusCard(
                     title: 'Display Over Other Apps',
                     dependentFeature: 'Floating Pill & Extra Dim Screen Filter',
-                    reason: 'Allows the assistive pill and night dim overlay to appear above other apps (auto-hides during payments).',
+                    reason: 'Allows the assistive pill and night dim overlay to appear above other apps (auto-hides during payments). If denied: floating capsule and Extra Dim stay off; in-app buttons still work.',
                     isGranted: overlay,
                     onAction: NativeBridge.openOverlaySettings,
-                    manualTip: 'Find ModeMint in "Appear on top" / "Display over other apps" and toggle it ON.',
+                    manualTip: 'Find ${AppBranding.appName} in "Appear on top" / "Display over other apps" and toggle it ON.',
                   ),
                   const SizedBox(height: 12),
 
                   PermissionStatusCard(
                     title: 'Notifications',
                     dependentFeature: 'Persistent Quick Controls, Payment Resume & Charging Alerts',
-                    reason: 'Keeps quick volume/lock buttons in the shade and notifies you to resume after UPI payments.',
+                    reason: 'Keeps quick volume/lock buttons in the shade and notifies you to resume after UPI payments. If denied: charging and resume notifications will not appear.',
                     isGranted: notif,
                     onAction: NativeBridge.openNotificationSettings,
                     manualTip: 'If previously denied permanently, enable Notifications in Android App Info → Notifications.',
@@ -202,17 +203,17 @@ class _PermissionCentreScreenState extends State<PermissionCentreScreen> with Wi
                   PermissionStatusCard(
                     title: 'Usage Access',
                     dependentFeature: 'Screen Time, Unlock Counter & Weekly Wellbeing Insights',
-                    reason: 'Reads daily and 7-day app usage statistics from Android Digital Wellbeing.',
+                    reason: 'Reads daily and 7-day app usage statistics from Android Digital Wellbeing. If denied: screen-time charts and unlock counts stay hidden.',
                     isGranted: usage,
                     onAction: NativeBridge.openUsageSettings,
-                    manualTip: 'Locate ModeMint in Usage Data Access and toggle "Permit usage access".',
+                    manualTip: 'Locate ${AppBranding.appName} in Usage Data Access and toggle "Permit usage access".',
                   ),
                   const SizedBox(height: 12),
 
                   PermissionStatusCard(
                     title: 'Battery Optimization Exemption',
                     dependentFeature: 'Background Floating Controls & Scheduled Wallpapers',
-                    reason: 'Prevents aggressive OEM battery savers from stopping your virtual buttons.',
+                    reason: 'Prevents aggressive OEM battery savers from stopping your virtual buttons. If denied: background floating controls or wallpaper alarms may be delayed by OS doze.',
                     isGranted: battery,
                     onAction: NativeBridge.requestBatteryOptimization,
                     manualTip: 'Select "Allow" or set Battery usage to "Unrestricted" for reliable background controls.',
@@ -222,10 +223,10 @@ class _PermissionCentreScreenState extends State<PermissionCentreScreen> with Wi
                   PermissionStatusCard(
                     title: 'Do Not Disturb Access',
                     dependentFeature: 'Silent Ringer Mode & Sleep Smart Mode',
-                    reason: 'Android requires DND policy access before any app can switch the ringer to Silent.',
+                    reason: 'Android requires DND policy access before any app can switch the ringer to Silent. If denied: Sleep/Focus modes cannot silence the phone automatically.',
                     isGranted: dnd,
                     onAction: NativeBridge.openDndSettings,
-                    manualTip: 'Open Do Not Disturb Access and toggle ON for ModeMint.',
+                    manualTip: 'Open Do Not Disturb Access and toggle ON for ${AppBranding.appName}.',
                   ),
                 ],
               ),

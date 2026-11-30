@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_branding.dart';
 import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
@@ -123,19 +124,25 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBinding
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
+            const SectionHeader(title: 'Device Utilities'),
+            const SizedBox(height: 10),
             _buildBatteryAndChargingCard(c),
-            const SizedBox(height: 14),
-            _buildWallpaperCard(c),
             const SizedBox(height: 14),
             _buildQuickUtilitiesCard(c),
             const SizedBox(height: 14),
-            _buildExtraDimCard(c),
-            const SizedBox(height: 14),
             _buildMultiStreamVolumeCard(c),
             const SizedBox(height: 14),
-            _buildMotionGesturesCard(c),
-            const SizedBox(height: 14),
             _buildDeviceDiagnosticsCard(c),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Display'),
+            const SizedBox(height: 10),
+            _buildWallpaperCard(c),
+            const SizedBox(height: 14),
+            _buildExtraDimCard(c),
+            const SizedBox(height: 20),
+            const SectionHeader(title: 'Automation'),
+            const SizedBox(height: 10),
+            _buildMotionGesturesCard(c),
           ],
         ),
       ),
@@ -192,13 +199,57 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBinding
             dense: true,
             title: Text('Charging Target Notification ($_chargingAlertTarget%)',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary)),
-            subtitle: Text('Notifies while ModeMint service runs', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+            subtitle: Text('Notifies while ${AppBranding.appName} service runs (alerts only; cannot cut hardware power)', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
             value: _chargingAlertEnabled,
             onChanged: (v) async {
               setState(() => _chargingAlertEnabled = v);
               await NativeBridge.saveChargingAlertConfig(enabled: v, targetLevel: _chargingAlertTarget);
             },
           ),
+          if (!isCharging && pct <= 20)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.warning.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.warning.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.battery_alert_rounded, color: c.warning, size: 17),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Low battery ($pct%): Connect a charger soon.',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.warning),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (temp >= 42.0)
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: c.danger.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.danger.withValues(alpha: 0.45)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.thermostat_rounded, color: c.danger, size: 17),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Elevated battery temperature (${temp.toStringAsFixed(1)}°C). Pause fast charging or heavy apps if warm.',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.danger),
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );

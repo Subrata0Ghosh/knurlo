@@ -2,24 +2,143 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// ModeMint brand emblem matching the Android adaptive launcher icon.
-class ModeMintLogo extends StatelessWidget {
+/// Compatibility typedef so existing callers can reference either AzovynLogo or ModeMintLogo.
+typedef ModeMintLogo = AzovynLogo;
+
+/// Original geometric Azovyn vector brand mark (Hexagon + stylized 'A' + control node).
+class AzovynLogo extends StatelessWidget {
   final double size;
 
-  const ModeMintLogo({super.key, this.size = 32});
+  const AzovynLogo({super.key, this.size = 32});
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.24),
-      child: Image.asset(
-        'assets/images/modemint_logo.png',
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppTheme.background,
+        borderRadius: BorderRadius.circular(size * 0.26),
+      ),
+      child: CustomPaint(
+        size: Size(size, size),
+        painter: _AzovynVectorPainter(),
       ),
     );
   }
+}
+
+class _AzovynVectorPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final cx = s / 2;
+    final cy = s / 2;
+
+    Path hexPath(double radius) {
+      final path = Path();
+      for (int i = 0; i < 6; i++) {
+        final angle = (-90 + i * 60) * math.pi / 180;
+        final pt = Offset(cx + radius * math.cos(angle), cy + radius * math.sin(angle));
+        if (i == 0) {
+          path.moveTo(pt.dx, pt.dy);
+        } else {
+          path.lineTo(pt.dx, pt.dy);
+        }
+      }
+      path.close();
+      return path;
+    }
+
+    // Subtle radial aurora backdrop glow
+    final bgGlow = Paint()
+      ..shader = RadialGradient(
+        colors: [
+          AppTheme.electricCyan.withValues(alpha: 0.20),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: s * 0.44));
+    canvas.drawCircle(Offset(cx, cy), s * 0.44, bgGlow);
+
+    // Outer subtle hexagon ring
+    canvas.drawPath(
+      hexPath(s * 0.40),
+      Paint()
+        ..color = AppTheme.electricCyan.withValues(alpha: 0.30)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = s * 0.025
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Main Midnight Aurora gradient hexagon shell
+    final hexGrad = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [AppTheme.electricCyan, AppTheme.auroraMint, AppTheme.violetAccent],
+    ).createShader(Rect.fromLTWH(0, 0, s, s));
+
+    canvas.drawPath(
+      hexPath(s * 0.34),
+      Paint()
+        ..shader = hexGrad
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.5, s * 0.042)
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Inner violet chevron accent
+    final innerA = Path()
+      ..moveTo(cx - s * 0.11, cy + s * 0.15)
+      ..lineTo(cx, cy - s * 0.09)
+      ..lineTo(cx + s * 0.11, cy + s * 0.15);
+    canvas.drawPath(
+      innerA,
+      Paint()
+        ..color = AppTheme.violetAccent.withValues(alpha: 0.78)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.2, s * 0.032)
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Main stylized 'A' chevron
+    final outerA = Path()
+      ..moveTo(cx - s * 0.18, cy + s * 0.19)
+      ..lineTo(cx, cy - s * 0.20)
+      ..lineTo(cx + s * 0.18, cy + s * 0.19);
+    canvas.drawPath(
+      outerA,
+      Paint()
+        ..color = AppTheme.electricCyan
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.8, s * 0.056)
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Rising control-switch diagonal connector
+    canvas.drawLine(
+      Offset(cx - s * 0.19, cy + s * 0.19),
+      Offset(cx + s * 0.24, cy - s * 0.12),
+      Paint()
+        ..color = AppTheme.auroraMint
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.4, s * 0.042)
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Central control node dot
+    final nodeCenter = Offset(cx, cy + s * 0.03);
+    canvas.drawCircle(nodeCenter, math.max(2.0, s * 0.068), Paint()..color = AppTheme.auroraMint);
+    canvas.drawCircle(
+      nodeCenter,
+      math.max(1.0, s * 0.030),
+      Paint()..color = const Color(0xFFF5F7FF),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class ModeMintAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -754,6 +873,7 @@ class GradientRingProgress extends StatelessWidget {
   final double strokeWidth;
   final Widget child;
   final List<Color>? colors;
+  final bool openArc;
 
   const GradientRingProgress({
     super.key,
@@ -762,6 +882,7 @@ class GradientRingProgress extends StatelessWidget {
     required this.child,
     this.strokeWidth = 11,
     this.colors,
+    this.openArc = false,
   });
 
   @override
@@ -795,6 +916,7 @@ class GradientRingProgress extends StatelessWidget {
               strokeWidth: strokeWidth,
               trackColor: c.surfaceElevated,
               colors: gradColors,
+              openArc: openArc,
             ),
           ),
           child,
@@ -809,12 +931,14 @@ class _GradientRingPainter extends CustomPainter {
   final double strokeWidth;
   final Color trackColor;
   final List<Color> colors;
+  final bool openArc;
 
   const _GradientRingPainter({
     required this.progress,
     required this.strokeWidth,
     required this.trackColor,
     required this.colors,
+    this.openArc = false,
   });
 
   @override
@@ -823,32 +947,51 @@ class _GradientRingPainter extends CustomPainter {
     final radius = (size.width - strokeWidth) / 2;
     final rect = Rect.fromCircle(center: center, radius: radius);
 
+    final double startAngle = openArc ? (math.pi * 0.78) : (-math.pi / 2);
+    final double totalSweep = openArc ? (math.pi * 1.44) : (2 * math.pi);
+
     final trackPaint = Paint()
       ..color = trackColor
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-    canvas.drawCircle(center, radius, trackPaint);
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    if (openArc) {
+      canvas.drawArc(rect, startAngle, totalSweep, false, trackPaint);
+    } else {
+      canvas.drawCircle(center, radius, trackPaint);
+    }
 
     if (progress <= 0.001) return;
 
-    final sweep = 2 * math.pi * progress;
+    final sweep = totalSweep * progress;
     final fgPaint = Paint()
       ..shader = SweepGradient(
-        startAngle: -math.pi / 2,
-        endAngle: 1.5 * math.pi,
+        startAngle: 0,
+        endAngle: math.pi * 2,
         colors: [...colors, colors.first],
-        transform: const GradientRotation(-math.pi / 2),
+        transform: GradientRotation(startAngle),
       ).createShader(rect)
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round;
 
-    canvas.drawArc(rect, -math.pi / 2, sweep, false, fgPaint);
+    canvas.drawArc(rect, startAngle, sweep, false, fgPaint);
+
+    if (openArc) {
+      final tipAngle = startAngle + sweep;
+      final tipCenter = Offset(
+        center.dx + radius * math.cos(tipAngle),
+        center.dy + radius * math.sin(tipAngle),
+      );
+      canvas.drawCircle(tipCenter, strokeWidth * 0.68, Paint()..color = colors.first);
+      canvas.drawCircle(tipCenter, strokeWidth * 0.34, Paint()..color = Colors.white);
+    }
   }
 
   @override
   bool shouldRepaint(covariant _GradientRingPainter old) =>
-      old.progress != progress || old.trackColor != trackColor;
+      old.progress != progress || old.trackColor != trackColor || old.openArc != openArc;
 }
 
 /// Sleek gradient CTA pill button matching the ModeMint hero aesthetic.

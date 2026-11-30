@@ -742,9 +742,9 @@ class FloatingOverlayService : Service() {
             setPadding(dpToPx(4), 0, dpToPx(4), dpToPx(10))
         }
         val headerTitle = TextView(this).apply {
-            text = "ModeMint Controls"
+            text = "Azovyn Controls"
             textSize = 13f
-            setTextColor(Color.parseColor("#9BAAC0"))
+            setTextColor(Color.parseColor("#A6B3C8"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f)
         }
         val closeBtn = ImageView(this).apply {
@@ -1048,7 +1048,7 @@ class FloatingOverlayService : Service() {
             }
             val notif = NotificationCompat.Builder(this, chId)
                 .setSmallIcon(R.drawable.ic_stat_button)
-                .setContentTitle("ModeMint • Battery at $levelPct%")
+                .setContentTitle("Azovyn • Battery at $levelPct%")
                 .setContentText("Your charging target ($levelPct%) has been reached.")
                 .setAutoCancel(true)
                 .build()

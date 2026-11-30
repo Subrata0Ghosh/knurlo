@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_branding.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
@@ -56,14 +57,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final prefs = await SharedPreferences.getInstance();
       final shorts = await NativeBridge.getShortsConfig();
       final blocker = await NativeBridge.getAppBlockerConfig();
+      final websites = await NativeBridge.getWebsiteBlockerConfig();
       final payment = await NativeBridge.getPaymentShieldConfig();
       final wp = await NativeBridge.getWallpaperConfig();
       final favorites = await SmartModeController.getFavoriteActions();
       final customMode = await SmartModeController.getCustomModeConfig();
 
       final backup = {
-        'app': 'ModeMint',
-        'version': 1,
+        'app': AppBranding.appName,
+        'version': 2,
         'exportedAt': DateTime.now().toIso8601String(),
         'theme': widget.themeController.mode.name,
         'favoriteActions': favorites,
@@ -72,6 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'controlPad': _padConfig,
         'shorts': shorts,
         'blocker': blocker,
+        'websites': websites,
         'payment': payment,
         'wallpaperSettings': {
           'mode': wp['mode'],
@@ -104,8 +107,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      if (data['app'] != 'ModeMint') {
-        throw const FormatException('Not a ModeMint backup');
+      if (data['app'] != AppBranding.appName && data['app'] != 'ModeMint') {
+        throw const FormatException('Not an Azovyn backup');
       }
 
       if (data['favoriteActions'] is List) {
@@ -157,6 +160,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         );
       }
+      if (data['websites'] is Map) {
+        final w = data['websites'] as Map;
+        await NativeBridge.saveWebsiteBlockerConfig(
+          enabled: w['enabled'] == true,
+          followSchedule: w['followSchedule'] == true,
+          blockedWebsites: List<String>.from((w['blockedWebsites'] as List?) ?? []),
+        );
+      }
       if (data['payment'] is Map) {
         final p = data['payment'] as Map;
         await NativeBridge.savePaymentShieldConfig(
@@ -174,7 +185,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ModeMint settings restored successfully.')),
+          const SnackBar(content: Text('${AppBranding.appName} settings restored successfully.')),
         );
       }
     } catch (_) {
@@ -252,7 +263,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         title: Text('Battery Target Notification',
                             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary)),
                         subtitle: Text(
-                          'Notifies while ModeMint service is active when battery reaches $_chargingTargetLevel%.',
+                          'Notifies while ${AppBranding.appName} service is active when battery reaches $_chargingTargetLevel%.',
                           style: TextStyle(fontSize: 12, color: c.textSecondary),
                         ),
                         value: _chargingAlertEnabled,
@@ -324,7 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       SettingsTile(
                         icon: Icons.widgets_outlined,
                         title: 'Home-Screen Widget & Quick Tiles',
-                        subtitle: 'Long-press launcher → Widgets → ModeMint Quick Controls, or add Lock/Power/Volume tiles in Quick Settings.',
+                        subtitle: 'Long-press launcher → Widgets → ${AppBranding.appName} Quick Controls, or add Lock/Power/Volume tiles in Quick Settings.',
                         iconColor: c.teal,
                       ),
                       const Divider(),
@@ -382,7 +393,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 18),
 
-                const SectionHeader(title: 'About ModeMint'),
+                const SectionHeader(title: 'About ${AppBranding.appName}'),
                 const SizedBox(height: 10),
                 DashboardCard(
                   child: Column(
@@ -390,14 +401,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Row(
                         children: [
-                          const ModeMintLogo(size: 40),
+                          const AzovynLogo(size: 40),
                           const SizedBox(width: 12),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('ModeMint',
+                              Text(AppBranding.appName,
                                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: c.textPrimary)),
-                              Text('Your phone. Your rules. • v1.0.0',
+                              Text('${AppBranding.tagline} • v${AppBranding.version}',
                                   style: TextStyle(fontSize: 12, color: c.textSecondary)),
                             ],
                           ),
@@ -405,7 +416,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'All-in-one Android utility combining virtual hardware keys, payment-mode privacy, short-video blocking, scheduled app blocking, automatic wallpaper, battery tools, and digital wellbeing — running 100% locally on your device.',
+                        AppBranding.shortDescription,
                         style: TextStyle(fontSize: 12.5, color: c.textSecondary, height: 1.4),
                       ),
                     ],

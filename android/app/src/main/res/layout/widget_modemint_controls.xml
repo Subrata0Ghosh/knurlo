@@ -12,8 +12,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:text="ModeMint"
-        android:textColor="#35DDAA"
+        android:text="Azovyn"
+        android:textColor="#45E6B0"
         android:textSize="13sp"
         android:textStyle="bold" />
 
@@ -25,7 +25,7 @@
         android:background="@drawable/widget_btn_bg"
         android:contentDescription="Volume Down"
         android:src="@drawable/ic_vol_down"
-        android:tint="#F4F7FB" />
+        android:tint="#F5F7FF" />
 
     <ImageButton
         android:id="@+id/widget_btn_vol_up"
@@ -35,7 +35,7 @@
         android:background="@drawable/widget_btn_bg"
         android:contentDescription="Volume Up"
         android:src="@drawable/ic_vol_up"
-        android:tint="#F4F7FB" />
+        android:tint="#F5F7FF" />
 
     <ImageButton
         android:id="@+id/widget_btn_lock"
@@ -45,7 +45,7 @@
         android:background="@drawable/widget_btn_bg"
         android:contentDescription="Lock Screen"
         android:src="@drawable/ic_lock"
-        android:tint="#35DDAA" />
+        android:tint="#45E6B0" />
 
     <ImageButton
         android:id="@+id/widget_btn_power"
@@ -55,5 +55,5 @@
         android:background="@drawable/widget_btn_bg"
         android:contentDescription="Power Menu"
         android:src="@drawable/ic_power"
-        android:tint="#20BFC6" />
+        android:tint="#35DDF5" />
 </LinearLayout>

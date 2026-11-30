@@ -90,7 +90,7 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
         context,
         icon: Icons.layers_outlined,
         title: 'Overlay Permission Needed',
-        body: 'To float virtual controls above apps, grant "Display over other apps" permission for ModeMint.',
+        body: 'To float virtual controls above apps, grant "Display over other apps" permission for Azovyn.',
         confirmLabel: 'Open Permission Centre',
       );
       if (go && mounted) {
@@ -708,20 +708,29 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    _payManualPaused
-                        ? 'Pay Safe Timer Active (${(_payPausedSec / 60).ceil()}m left)'
-                        : (_payAutoHideOverlay
-                            ? 'Secure Payment Mode Active'
-                            : 'Manual Protection Only'),
-                    style: TextStyle(
-                      color: shieldColor,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _payManualPaused
+                            ? 'Pay Safe Timer Active (${(_payPausedSec / 60).ceil()}m left)'
+                            : (_payAutoHideOverlay
+                                ? 'Overlay Auto-Hide Armed for Payment Apps'
+                                : 'Manual Overlay Control Only'),
+                        style: TextStyle(
+                          color: shieldColor,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Hides floating overlays inside UPI & bank apps so Android security checks allow taps; does not alter or inspect transactions.',
+                        style: TextStyle(color: c.textSecondary, fontSize: 11, height: 1.3),
+                      ),
+                    ],
                   ),
                 ),
-                Icon(Icons.check_circle_rounded, color: shieldColor, size: 16),
               ],
             ),
           ),

@@ -267,7 +267,7 @@ class _BlockerScreenState extends State<BlockerScreen> {
       child: PermissionStatusCard(
         title: 'Accessibility Service Needed',
         dependentFeature: 'Short-Video Guard & Scheduled App Blocker',
-        reason: 'Grant Accessibility permission so ModeMint can enforce your app schedules and short-video limits in the background.',
+        reason: 'Grant Accessibility permission so Azovyn can enforce your app schedules, website blocker, and short-video limits in the background.',
         isGranted: false,
         onAction: () => Navigator.push(
           context,

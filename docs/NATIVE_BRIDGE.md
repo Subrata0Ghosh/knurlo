@@ -1,4 +1,4 @@
-# ModeMint NativeBridge & Android Components Reference
+# Azovyn NativeBridge & Android Components Reference
 
 Flutter communicates with Kotlin Android APIs exclusively through:
 

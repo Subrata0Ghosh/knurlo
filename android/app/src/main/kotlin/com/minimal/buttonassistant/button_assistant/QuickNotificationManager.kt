@@ -101,9 +101,9 @@ object QuickNotificationManager {
         )
 
         val title = when {
-            manualPaymentPause -> "ModeMint • Payment Safe Mode"
-            paymentShieldActive -> "ModeMint • Payment Shield Active"
-            else -> "ModeMint"
+            manualPaymentPause -> "Azovyn • Payment Safe Mode"
+            paymentShieldActive -> "Azovyn • Payment Shield Active"
+            else -> "Azovyn"
         }
         val text = when {
             manualPaymentPause -> "Overlays hidden for safe UPI payments. Tap Resume when done."
@@ -166,8 +166,8 @@ object QuickNotificationManager {
 
         val notification = NotificationCompat.Builder(context, PAYMENT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_button)
-            .setContentTitle("ModeMint Paused for $appLabel")
-            .setContentText("Tap here after your payment to re-enable ModeMint")
+            .setContentTitle("Azovyn Paused for $appLabel")
+            .setContentText("Tap here after your payment to re-enable Azovyn")
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()

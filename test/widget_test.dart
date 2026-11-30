@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:button_assistant/config/app_branding.dart';
 import 'package:button_assistant/main.dart';
 
 void main() {
@@ -192,28 +193,30 @@ void main() {
     );
   });
 
-  testWidgets('ModeMint renders Home, Control, Focus, Tools, Settings and preserves actions',
+  testWidgets('Azovyn renders Home, Control, Focus, Tools, Settings and preserves actions',
       (WidgetTester tester) async {
     await tester.pumpWidget(const ButtonAssistantApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
     // Home dashboard branding & sections
-    expect(find.text('ModeMint'), findsOneWidget);
-    expect(find.text('Your phone. Your rules.'), findsOneWidget);
+    expect(find.text(AppBranding.appName), findsOneWidget);
+    expect(find.text(AppBranding.tagline), findsOneWidget);
     expect(find.byTooltip('Search Tools'), findsOneWidget);
     expect(find.text('Search tools...'), findsNothing);
     expect(find.text('Virtual Hardware Keys'), findsOneWidget);
-    expect(find.text('ModeMint Suite'), findsOneWidget);
+    expect(find.text('${AppBranding.appName} Suite'), findsOneWidget);
     expect(find.text('Payment Shield'), findsOneWidget);
     expect(find.text('Auto Wallpaper'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('Lock'),
-      180,
+      find.text('Quick Actions'),
+      200,
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('Quick Actions'), findsOneWidget);
+    await tester.ensureVisible(find.text('Lock'));
+    await tester.pump();
 
     // Quick action triggers original native method
     await tester.tap(find.text('Lock'));
@@ -248,8 +251,15 @@ void main() {
     await tester.tap(find.text('Focus'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Focus Progress'), findsOneWidget);
     expect(find.text('25:00'), findsOneWidget);
     expect(find.text('Start Focus'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Short Break'),
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Short Break'), findsOneWidget);
 
     await tester.tap(find.text('Blocking'));
     await tester.pump();
@@ -282,7 +292,13 @@ void main() {
     await tester.tap(find.text('Tools'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Device Utilities'), findsOneWidget);
     expect(find.text('Battery & Charging'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Wallpaper Manager'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Wallpaper Manager'), findsOneWidget);
     expect(find.text('Active • Folder shuffle (12 images)'), findsOneWidget);
 
@@ -341,7 +357,7 @@ void main() {
     await tester.tap(find.text('Skip'));
     await tester.pumpAndSettle();
 
-    expect(find.text('ModeMint'), findsOneWidget);
-    expect(find.text('ModeMint Suite'), findsOneWidget);
+    expect(find.text(AppBranding.appName), findsOneWidget);
+    expect(find.text('${AppBranding.appName} Suite'), findsOneWidget);
   });
 }

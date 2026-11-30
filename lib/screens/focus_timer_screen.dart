@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_branding.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -30,6 +32,12 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
   int _totalFocusMinutesToday = 0;
   final int _dailyGoalMinutes = 120;
   bool _keepScreenAwake = true;
+  bool _dndDuringFocus = false;
+  int _previousRingerMode = 2;
+  final int _shortBreakMinutes = 5;
+  final int _longBreakMinutes = 15;
+  bool _isBreakSession = false;
+  List<Map<String, dynamic>> _sessionHistory = [];
 
   // Wellbeing state
   bool _hasUsagePermission = false;
@@ -79,10 +87,20 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       await prefs.setInt('focus_sessions_today', 0);
       await prefs.setInt('focus_minutes_today', 0);
     }
+    final rawHist = prefs.getString('focus_session_history');
+    List<Map<String, dynamic>> hist = [];
+    if (rawHist != null && rawHist.isNotEmpty) {
+      try {
+        hist = (jsonDecode(rawHist) as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+      } catch (_) {}
+    }
     if (mounted) {
       setState(() {
         _completedSessions = prefs.getInt('focus_sessions_today') ?? 0;
         _totalFocusMinutesToday = prefs.getInt('focus_minutes_today') ?? 0;
+        _sessionHistory = hist;
       });
     }
   }
@@ -92,6 +110,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     await prefs.setString('focus_stats_date', _todayKey());
     await prefs.setInt('focus_sessions_today', _completedSessions);
     await prefs.setInt('focus_minutes_today', _totalFocusMinutesToday);
+    await prefs.setString('focus_session_history', jsonEncode(_sessionHistory));
   }
 
   Future<void> _loadUsageStats() async {
@@ -122,8 +141,13 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     }
   }
 
-  void _startTimer() {
+  Future<void> _startTimer() async {
     _timer?.cancel();
+    if (_dndDuringFocus && !_isBreakSession) {
+      _previousRingerMode = await NativeBridge.getRingerMode();
+      await NativeBridge.setRingerMode(0);
+    }
+    if (!mounted) return;
     setState(() => _isRunning = true);
     if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
 
@@ -137,16 +161,20 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     });
   }
 
-  void _pauseTimer() {
+  Future<void> _pauseTimer() async {
     _timer?.cancel();
     setState(() => _isRunning = false);
     NativeBridge.setKeepScreenOn(false);
+    if (_dndDuringFocus && !_isBreakSession) {
+      await NativeBridge.setRingerMode(_previousRingerMode);
+    }
   }
 
-  void _resetTimer([int? minutes]) {
+  void _resetTimer([int? minutes, bool isBreak = false]) {
     _timer?.cancel();
     final mins = minutes ?? (_totalSeconds ~/ 60);
     setState(() {
+      _isBreakSession = isBreak;
       _totalSeconds = mins * 60;
       _secondsRemaining = _totalSeconds;
       _isRunning = false;
@@ -156,13 +184,27 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
 
   Future<void> _onSessionComplete() async {
     final mins = _totalSeconds ~/ 60;
+    final wasBreak = _isBreakSession;
     setState(() {
       _isRunning = false;
-      _completedSessions++;
-      _totalFocusMinutesToday += mins;
+      if (!wasBreak) {
+        _completedSessions++;
+        _totalFocusMinutesToday += mins;
+        _sessionHistory.insert(0, {
+          'tag': _currentTag,
+          'minutes': mins,
+          'time': '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
+        });
+        if (_sessionHistory.length > 10) {
+          _sessionHistory = _sessionHistory.take(10).toList();
+        }
+      }
       _secondsRemaining = _totalSeconds;
     });
     NativeBridge.setKeepScreenOn(false);
+    if (_dndDuringFocus && !wasBreak) {
+      await NativeBridge.setRingerMode(_previousRingerMode);
+    }
     await _persistFocusStats();
 
     if (!mounted) return;
@@ -173,15 +215,27 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
         backgroundColor: c.surface,
         title: Row(
           children: [
-            Icon(Icons.stars_rounded, color: c.mint, size: 26),
+            Icon(wasBreak ? Icons.coffee_rounded : Icons.stars_rounded, color: c.mint, size: 26),
             const SizedBox(width: 10),
-            const Text('Session Complete'),
+            Text(wasBreak ? 'Break Complete' : 'Session Complete'),
           ],
         ),
-        content: Text('Completed $mins minutes of $_currentTag.'),
+        content: Text(
+          wasBreak
+              ? 'Finished your $mins minute break. Ready for the next focus block!'
+              : 'Completed $mins minutes of $_currentTag. Take a $_shortBreakMinutes min break?',
+        ),
         actions: [
+          if (!wasBreak)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _resetTimer(_shortBreakMinutes, true);
+              },
+              child: Text('Take ${_shortBreakMinutes}m Break', style: TextStyle(color: c.teal)),
+            ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: c.mint, foregroundColor: const Color(0xFF062018)),
+            style: FilledButton.styleFrom(backgroundColor: c.mint, foregroundColor: const Color(0xFF041C16)),
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Done'),
           ),
@@ -276,6 +330,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
   Widget _buildTimerView(ModeMintColors c) {
     final progress = _totalSeconds > 0 ? (_totalSeconds - _secondsRemaining) / _totalSeconds : 0.0;
     final goalPercent = (_totalFocusMinutesToday / _dailyGoalMinutes).clamp(0.0, 1.0);
+    final activeMinutes = _totalSeconds ~/ 60;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
@@ -295,7 +350,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
                 ),
                 child: Row(
                   children: [
-                    Text(_currentTag, style: TextStyle(color: c.mint, fontSize: 13, fontWeight: FontWeight.w700)),
+                    Text(
+                      _isBreakSession ? 'Break Time' : _currentTag,
+                      style: TextStyle(color: c.mint, fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
                     const SizedBox(width: 4),
                     Icon(Icons.keyboard_arrow_down_rounded, color: c.mint, size: 18),
                   ],
@@ -313,119 +371,251 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton.filledTonal(
-              tooltip: 'Previous preset',
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceElevated,
-                foregroundColor: c.textSecondary,
-              ),
-              onPressed: _isRunning ? null : () => _cyclePreset(-1),
-              icon: const Icon(Icons.chevron_left_rounded),
+        const SizedBox(height: 14),
+
+        // Reference-inspired Focus Progress Hero Card with Open Arc & Glowing Tip Indicator
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: RadialGradient(
+              center: Alignment.topRight,
+              radius: 1.4,
+              colors: [
+                c.mint.withValues(alpha: 0.18),
+                c.teal.withValues(alpha: 0.08),
+                c.surface,
+              ],
             ),
-            const SizedBox(width: 10),
-            AnimatedBuilder(
-              animation: _pulseController,
-              builder: (_, _) {
-                final scale = _isRunning ? (1.0 + _pulseController.value * 0.025) : 1.0;
-                return Transform.scale(
-                  scale: scale,
-                  child: GradientRingProgress(
-                    size: 214,
-                    progress: progress.clamp(0.0, 1.0),
-                    strokeWidth: 11,
-                    colors: [c.mint, c.teal, c.violet],
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _isRunning ? Icons.pause_circle_outline_rounded : Icons.spa_rounded,
-                          size: 20,
-                          color: _isRunning ? c.mint : c.teal,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _formatTime(_secondsRemaining),
-                          style: TextStyle(
-                            fontSize: 40,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -1,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: c.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _isRunning ? 'focus active' : 'min',
-                          style: TextStyle(fontSize: 12, color: c.textSecondary),
-                        ),
-                      ],
+            border: Border.all(color: c.border),
+          ),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    _isBreakSession ? 'Break Progress' : 'Focus Progress',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: c.textPrimary,
                     ),
                   ),
-                );
-              },
-            ),
-            const SizedBox(width: 10),
-            IconButton.filledTonal(
-              tooltip: 'Next preset',
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceElevated,
-                foregroundColor: c.textSecondary,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: c.surfaceElevated,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: c.border),
+                    ),
+                    child: Text(
+                      _isRunning ? 'Active' : (_isBreakSession ? 'Break Ready' : 'Ready'),
+                      style: TextStyle(
+                        color: _isRunning ? c.mint : c.teal,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              onPressed: _isRunning ? null : () => _cyclePreset(1),
-              icon: const Icon(Icons.chevron_right_rounded),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: 'Previous preset',
+                    style: IconButton.styleFrom(
+                      backgroundColor: c.surfaceElevated,
+                      foregroundColor: c.textSecondary,
+                    ),
+                    onPressed: _isRunning ? null : () => _cyclePreset(-1),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (_, _) {
+                      final scale = _isRunning ? (1.0 + _pulseController.value * 0.02) : 1.0;
+                      return Transform.scale(
+                        scale: scale,
+                        child: GradientRingProgress(
+                          size: 212,
+                          progress: progress.clamp(0.0, 1.0),
+                          strokeWidth: 11,
+                          openArc: true,
+                          colors: _isBreakSession ? [c.teal, c.violet] : [c.mint, c.teal, c.violet],
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                _formatTime(_secondsRemaining),
+                                style: TextStyle(
+                                  fontSize: 40,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -1,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: c.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  _isBreakSession
+                                      ? 'Break for $activeMinutes min'
+                                      : 'Stay focus for $activeMinutes min',
+                                  style: TextStyle(fontSize: 11, color: c.textSecondary),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filledTonal(
+                    tooltip: 'Next preset',
+                    style: IconButton.styleFrom(
+                      backgroundColor: c.surfaceElevated,
+                      foregroundColor: c.textSecondary,
+                    ),
+                    onPressed: _isRunning ? null : () => _cyclePreset(1),
+                    icon: const Icon(Icons.chevron_right_rounded),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: 'Reset timer',
+                    style: IconButton.styleFrom(
+                      backgroundColor: c.surfaceElevated,
+                      foregroundColor: c.textSecondary,
+                      padding: const EdgeInsets.all(14),
+                    ),
+                    icon: const Icon(Icons.refresh_rounded, size: 22),
+                    onPressed: () => _resetTimer(null, _isBreakSession),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: GradientPillButton(
+                      label: _isRunning ? 'Pause Focus' : 'Start Focus',
+                      icon: _isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      colors: _isRunning ? [c.teal, c.violet] : [c.mint, c.teal],
+                      onPressed: _isRunning ? _pauseTimer : _startTimer,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  IconButton.filledTonal(
+                    tooltip: 'Custom duration',
+                    style: IconButton.styleFrom(
+                      backgroundColor: c.surfaceElevated,
+                      foregroundColor: c.textSecondary,
+                      padding: const EdgeInsets.all(14),
+                    ),
+                    icon: const Icon(Icons.tune_rounded, size: 22),
+                    onPressed: _showCustomDurationDialog,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
+
+        // 3-Tile Focus / Short Break / Long Break Breakdown
         Row(
           children: [
-            IconButton.filledTonal(
-              tooltip: 'Reset timer',
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceElevated,
-                foregroundColor: c.textSecondary,
-                padding: const EdgeInsets.all(14),
-              ),
-              icon: const Icon(Icons.refresh_rounded, size: 22),
-              onPressed: () => _resetTimer(),
+            _intervalCard(
+              c,
+              label: 'Focus Target',
+              value: '${_presets.first['minutes']}',
+              unit: 'min',
+              selected: !_isBreakSession && activeMinutes == _presets.first['minutes'],
+              onTap: () => _resetTimer(_presets.first['minutes'] as int, false),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: GradientPillButton(
-                label: _isRunning ? 'Pause Focus' : 'Start Focus',
-                icon: _isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                colors: _isRunning ? [c.teal, c.violet] : [c.mint, c.teal, c.violet],
-                onPressed: _isRunning ? _pauseTimer : _startTimer,
-              ),
+            const SizedBox(width: 8),
+            _intervalCard(
+              c,
+              label: 'Short Break',
+              value: '$_shortBreakMinutes',
+              unit: 'min',
+              selected: _isBreakSession && activeMinutes == _shortBreakMinutes,
+              onTap: () => _resetTimer(_shortBreakMinutes, true),
             ),
-            const SizedBox(width: 10),
-            IconButton.filledTonal(
-              tooltip: 'Custom duration',
-              style: IconButton.styleFrom(
-                backgroundColor: c.surfaceElevated,
-                foregroundColor: c.textSecondary,
-                padding: const EdgeInsets.all(14),
-              ),
-              icon: const Icon(Icons.tune_rounded, size: 22),
-              onPressed: _showCustomDurationDialog,
+            const SizedBox(width: 8),
+            _intervalCard(
+              c,
+              label: 'Long Break',
+              value: '$_longBreakMinutes',
+              unit: 'min',
+              selected: _isBreakSession && activeMinutes == _longBreakMinutes,
+              onTap: () => _resetTimer(_longBreakMinutes, true),
             ),
           ],
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 12),
+
+        // DND Toggle & Presets
+        DashboardCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: c.violet.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.do_not_disturb_on_outlined, color: c.violet, size: 20),
+            ),
+            title: Text('Silence Ringer During Focus',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+            subtitle: Text('Requires DND policy access in Permission Centre',
+                style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+            value: _dndDuringFocus,
+            onChanged: (v) async {
+              if (v) {
+                final perms = await NativeBridge.checkPermissions();
+                if (perms['dndAccess'] != true && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Grant Do Not Disturb access to silence notifications during focus.'),
+                      action: SnackBarAction(
+                        label: 'Permissions',
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                        ),
+                      ),
+                    ),
+                  );
+                  return;
+                }
+              }
+              setState(() => _dndDuringFocus = v);
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
         Row(
           children: _presets.map((preset) {
             final mins = preset['minutes'] as int;
-            final isSelected = (_totalSeconds ~/ 60) == mins;
+            final isSelected = !_isBreakSession && activeMinutes == mins;
             return Expanded(
               child: GestureDetector(
-                onTap: () => _resetTimer(mins),
+                onTap: () => _resetTimer(mins, false),
                 child: Container(
                   margin: const EdgeInsets.symmetric(horizontal: 4),
-                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
                   decoration: BoxDecoration(
                     color: isSelected ? c.mint.withValues(alpha: 0.14) : c.surface,
                     borderRadius: BorderRadius.circular(14),
@@ -449,7 +639,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
             );
           }).toList(),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         DashboardCard(
           child: Column(
             children: [
@@ -475,7 +665,77 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
             ],
           ),
         ),
+        if (_sessionHistory.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const SectionHeader(title: 'Recent Focus Sessions'),
+          const SizedBox(height: 8),
+          DashboardCard(
+            child: Column(
+              children: _sessionHistory.take(5).map((item) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle_outline_rounded, size: 17, color: c.mint),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '${item['tag'] ?? 'Focus'} • ${item['minutes'] ?? 25}m',
+                          style: TextStyle(color: c.textPrimary, fontSize: 13, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      Text(
+                        (item['time'] as String?) ?? '',
+                        style: TextStyle(color: c.textSecondary, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _intervalCard(
+    ModeMintColors c, {
+    required String label,
+    required String value,
+    required String unit,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          decoration: BoxDecoration(
+            color: selected ? c.teal.withValues(alpha: 0.14) : c.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: selected ? c.teal : c.border),
+          ),
+          child: Column(
+            children: [
+              Text(label, style: TextStyle(fontSize: 10.5, color: c.textSecondary), overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 4),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? c.teal : c.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(unit, style: TextStyle(fontSize: 10.5, color: c.textMuted)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -488,6 +748,9 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       60,
       (mx, d) => ((d['minutes'] as int?) ?? 0) > mx ? (d['minutes'] as int) : mx,
     );
+    final weeklyTotal = _weeklyStats.fold<int>(0, (s, d) => s + ((d['minutes'] as int?) ?? 0));
+    final dailyAvg = _weeklyStats.isNotEmpty ? (weeklyTotal / _weeklyStats.length).round() : 0;
+    final diffVsAvg = dailyAvg > 0 ? (((_totalScreenTimeMinutes - dailyAvg) / dailyAvg) * 100).round() : 0;
 
     return RefreshIndicator(
       onRefresh: _loadUsageStats,
@@ -498,7 +761,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
             PermissionStatusCard(
               title: 'Usage Access Needed',
               dependentFeature: 'Daily Screen Time, Unlocks & Weekly Report',
-              reason: 'Grant Usage Access in Android settings so ModeMint can show your app screen time and 7-day insights.',
+              reason: 'Grant Usage Access in Android settings so ${AppBranding.appName} can show your app screen time and 7-day insights.',
               isGranted: false,
               onAction: () => Navigator.push(
                 context,
@@ -559,44 +822,74 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
                       MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
                     ).then((_) => _loadUsageStats()),
                   )
-                : SizedBox(
-                    height: 140,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: _weeklyStats.map((day) {
-                        final mins = (day['minutes'] as int?) ?? 0;
-                        final isToday = day['isToday'] == true;
-                        final ratio = (mins / weeklyMax).clamp(0.08, 1.0);
-                        return Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Text(
-                              mins >= 60 ? '${mins ~/ 60}h' : '${mins}m',
-                              style: TextStyle(fontSize: 10, color: isToday ? c.mint : c.textSecondary),
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '7-Day Total: ${_formatDuration(weeklyTotal)} • Avg: ${_formatDuration(dailyAvg)}/d',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textPrimary),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: (diffVsAvg <= 0 ? c.mint : c.warning).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
                             ),
-                            const SizedBox(height: 6),
-                            Container(
-                              width: 22,
-                              height: 82 * ratio,
-                              decoration: BoxDecoration(
-                                color: isToday ? c.mint : c.teal.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              (day['dayShort'] as String?) ?? '',
+                            child: Text(
+                              '${diffVsAvg >= 0 ? "+$diffVsAvg" : "$diffVsAvg"}% vs avg',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: isToday ? FontWeight.w800 : FontWeight.w500,
-                                color: isToday ? c.mint : c.textSecondary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: diffVsAvg <= 0 ? c.mint : c.warning,
                               ),
                             ),
-                          ],
-                        );
-                      }).toList(),
-                    ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      SizedBox(
+                        height: 140,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: _weeklyStats.map((day) {
+                            final mins = (day['minutes'] as int?) ?? 0;
+                            final isToday = day['isToday'] == true;
+                            final ratio = (mins / weeklyMax).clamp(0.08, 1.0);
+                            return Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(
+                                  mins >= 60 ? '${mins ~/ 60}h' : '${mins}m',
+                                  style: TextStyle(fontSize: 10, color: isToday ? c.mint : c.textSecondary),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: 22,
+                                  height: 82 * ratio,
+                                  decoration: BoxDecoration(
+                                    color: isToday ? c.mint : c.teal.withValues(alpha: 0.45),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  (day['dayShort'] as String?) ?? '',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: isToday ? FontWeight.w800 : FontWeight.w500,
+                                    color: isToday ? c.mint : c.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
                   ),
           ),
           const SizedBox(height: 16),

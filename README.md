@@ -1,8 +1,8 @@
-# ModeMint
+# Azovyn
 
-**Your phone. Your rules.**
+**One app. More control.**
 
-ModeMint is an all-in-one Android utility application built with **Flutter (Material 3)** and **native Kotlin Android services**. It combines virtual hardware buttons, a floating assistant pill, payment-app privacy shielding, study-safe short-video blocking, specific website blocking, scheduled app blocking, Pomodoro focus tools, automatic wallpapers, battery diagnostics, and digital wellbeing—running 100% locally on-device.
+Azovyn is an all-in-one Android utility application built with **Flutter (Material 3)** under the **Midnight Aurora** design system and **native Kotlin Android services**. It combines virtual hardware buttons, a floating assistant pill, payment-app privacy shielding, study-safe short-video blocking, specific website blocking, scheduled app blocking, Pomodoro focus tools, automatic wallpapers, battery diagnostics, and digital wellbeing—running 100% locally on-device.
 
 ---
 
@@ -90,6 +90,8 @@ tools_app/
 │   ├── ARCHITECTURE.md                  # Architecture, theme tokens, shields & matching logic
 │   └── NATIVE_BRIDGE.md                 # Full MethodChannel & Android components reference
 ├── lib/
+│   ├── config/
+│   │   └── app_branding.dart            # Centralized Azovyn branding & design-system constants
 │   ├── main.dart                        # Entrypoint, ThemeController & first-launch Setup Suite gate
 │   ├── models/
 │   │   ├── app_settings.dart            # Persistent overlay, placement & gesture settings

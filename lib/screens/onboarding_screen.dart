@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_branding.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -61,11 +62,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
         context,
         icon: Icons.accessibility_new_rounded,
         title: 'Accessibility Service Disclosure',
-        body: 'ModeMint uses Android AccessibilityService strictly on-device for:\n'
+        body: '${AppBranding.appName} uses Android AccessibilityService strictly on-device for:\n'
             '• Virtual Lock Screen, Power Menu, and Screenshot actions.\n'
             '• Detecting PhonePe, Paytm, GPay & banking apps so overlays hide automatically.\n'
             '• Enforcing your App Blocker schedules, Website Blocker & Short-Video Guard.\n\n'
-            'What ModeMint accesses: Active foreground app package name, browser URL bar domain (when Website Blocker is enabled), and short-video player view IDs when blocking is enabled. Payment apps are never inspected.\n'
+            'What ${AppBranding.appName} accesses: Active foreground app package name, browser URL bar domain (when Website Blocker is enabled), and short-video player view IDs when blocking is enabled. Payment apps are never inspected.\n'
             'Data sharing: None. No screen text, passwords, or personal data are collected, recorded, or transmitted.',
         confirmLabel: 'I Agree & Open Settings',
       );
@@ -195,7 +196,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
                     ),
                     const SizedBox(height: 18),
                     GradientPillButton(
-                      label: _pageIndex < 2 ? 'Continue' : 'Start Using ModeMint',
+                      label: _pageIndex < 2 ? 'Continue' : 'Start Using ${AppBranding.appName}',
                       icon: _pageIndex < 2 ? Icons.arrow_forward_rounded : Icons.check_rounded,
                       onPressed: _nextOrFinish,
                     ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_branding.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
@@ -47,6 +48,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _unlocksToday = 0;
   bool _paymentAutoHide = true;
   bool _wallpaperEnabled = false;
+  int _blockedWebsitesCount = 0;
+  int _activeSchedulesCount = 0;
+  int _batteryLevel = 100;
+  bool _isBatteryCharging = false;
 
   @override
   void initState() {
@@ -86,9 +91,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final favs = await SmartModeController.getFavoriteActions();
       final recent = await SmartModeController.getRecentTools();
       final blocker = await NativeBridge.getAppBlockerConfig();
+      final website = await NativeBridge.getWebsiteBlockerConfig();
       final shorts = await NativeBridge.getShortsConfig();
       final payCfg = await NativeBridge.getPaymentShieldConfig();
       final wallCfg = await NativeBridge.getWallpaperConfig();
+      final bat = await NativeBridge.getBatteryInfo();
 
       final prefs = await SharedPreferences.getInstance();
       final now = DateTime.now();
@@ -117,14 +124,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _recentTools = recent;
           _blockerEnabled = (blocker['enabled'] as bool?) ?? false;
           _blockedAppsCount = ((blocker['blockedPackages'] as List?) ?? []).length;
+          _activeSchedulesCount = ((blocker['schedules'] as List?) ?? [])
+              .where((s) => (s as Map?)?['enabled'] == true)
+              .length;
+          _blockedWebsitesCount = (website['enabled'] == true)
+              ? ((website['blockedWebsites'] as List?) ?? []).length
+              : 0;
           _shortsMode = (shorts['mode'] as String?) ?? 'off';
           _shortsToday = (shorts['countToday'] as int?) ?? 0;
           _focusMinutesToday = focusMins;
           _focusSessionsToday = focusSess;
           _screenTimeMinutesToday = screenMins;
           _unlocksToday = unlocks;
-          _paymentAutoHide = (payCfg['autoHide'] as bool?) ?? true;
+          _paymentAutoHide = (payCfg['autoHideOverlay'] as bool?) ?? true;
           _wallpaperEnabled = (wallCfg['enabled'] as bool?) ?? false;
+          _batteryLevel = (bat['level'] as int?) ?? 100;
+          _isBatteryCharging = (bat['isCharging'] as bool?) ?? false;
         });
       }
     } catch (_) {}
@@ -737,8 +752,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _buildVirtualKeysStrip(c, serviceRunning: serviceRunning),
             const SizedBox(height: 18),
 
-            // 2x3 ModeMint Feature Grid
-            const SectionHeader(title: 'ModeMint Suite'),
+            // 2x3 Azovyn Feature Grid
+            const SectionHeader(title: '${AppBranding.appName} Suite'),
             const SizedBox(height: 10),
             _buildFeatureGrid(c, paymentPaused: paymentPaused),
             const SizedBox(height: 20),
@@ -813,45 +828,92 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     icon: Icons.shield_outlined,
                     color: c.teal,
                     value: _blockerEnabled ? '$_blockedAppsCount apps' : 'Off',
-                    label: 'Shorts: ${_shortsMode == "off" ? "Off" : "$_shortsToday today"}',
+                    label: '$_activeSchedulesCount sched • $_blockedWebsitesCount sites • ${_shortsMode == "off" ? "Shorts Off" : "$_shortsToday shorts"}',
                     onTap: () => _jumpToTab(2),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            DashboardCard(
-              onTap: () => _jumpToTab(2),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: c.teal.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(Icons.donut_large_rounded, color: c.teal, size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: DashboardCard(
+                    onTap: () => _jumpToTab(2),
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
                       children: [
-                        Text('Device Usage Overview',
-                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                        const SizedBox(height: 2),
-                        Text(
-                          (_permissions['usageStats'] ?? false)
-                              ? '${_formatDuration(_screenTimeMinutesToday)} screen time • $_unlocksToday unlocks today'
-                              : 'Grant Usage Access to view screen time & unlocks',
-                          style: TextStyle(fontSize: 12, color: c.textSecondary),
+                        Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: c.teal.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(Icons.donut_large_rounded, color: c.teal, size: 20),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Screen Time',
+                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                              const SizedBox(height: 2),
+                              Text(
+                                (_permissions['usageStats'] ?? false)
+                                    ? '${_formatDuration(_screenTimeMinutesToday)} • $_unlocksToday unlocks'
+                                    : 'Enable Usage Access',
+                                style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  Icon(Icons.chevron_right_rounded, color: c.textSecondary),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: DashboardCard(
+                    onTap: () => _jumpToTab(3),
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _isBatteryCharging ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded,
+                          color: _isBatteryCharging ? c.mint : c.teal,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '$_batteryLevel%',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: _isBatteryCharging ? c.mint : c.textPrimary,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              Text(
+                                _isBatteryCharging ? 'Charging' : 'Battery',
+                                style: TextStyle(fontSize: 11, color: c.textSecondary),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
 
             if (_recentTools.isNotEmpty) ...[
@@ -1408,54 +1470,101 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'power': 'Power Menu',
       'awake': 'Keep Screen Awake',
     };
+    final orderedAll = <String>[
+      ..._favoriteActions.where((id) => SmartModeController.allQuickActionIds.contains(id)),
+      ...SmartModeController.allQuickActionIds.where((id) => !_favoriteActions.contains(id)),
+    ];
     final selected = Set<String>.from(_favoriteActions);
     final c = AppTheme.of(context);
 
     await showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: c.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Customize Quick Actions',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary)),
-              const SizedBox(height: 10),
-              ...SmartModeController.allQuickActionIds.map((id) {
-                return CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(labels[id] ?? id),
-                  value: selected.contains(id),
-                  onChanged: (v) {
-                    setModal(() {
-                      if (v == true) {
-                        selected.add(id);
-                      } else {
-                        selected.remove(id);
-                      }
-                    });
-                  },
-                );
-              }),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: c.mint, foregroundColor: const Color(0xFF062018)),
-                  onPressed: () async {
-                    final ordered = SmartModeController.allQuickActionIds.where(selected.contains).toList();
-                    await SmartModeController.saveFavoriteActions(ordered);
-                    if (mounted) setState(() => _favoriteActions = ordered);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  child: const Text('Save Favorites', style: TextStyle(fontWeight: FontWeight.w700)),
+        builder: (ctx, setModal) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Customize & Reorder Quick Actions',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary)),
+                const SizedBox(height: 4),
+                Text('Toggle shortcuts and adjust their grid order.',
+                    style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                const SizedBox(height: 10),
+                ...orderedAll.asMap().entries.map((entry) {
+                  final idx = entry.key;
+                  final id = entry.value;
+                  return Row(
+                    children: [
+                      Checkbox(
+                        value: selected.contains(id),
+                        onChanged: (v) {
+                          setModal(() {
+                            if (v == true) {
+                              selected.add(id);
+                            } else {
+                              selected.remove(id);
+                            }
+                          });
+                        },
+                      ),
+                      Expanded(
+                        child: Text(
+                          labels[id] ?? id,
+                          style: TextStyle(
+                            color: selected.contains(id) ? c.textPrimary : c.textMuted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Move up',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.keyboard_arrow_up_rounded,
+                            color: idx > 0 ? c.teal : c.textMuted.withValues(alpha: 0.3)),
+                        onPressed: idx > 0
+                            ? () => setModal(() {
+                                  final item = orderedAll.removeAt(idx);
+                                  orderedAll.insert(idx - 1, item);
+                                })
+                            : null,
+                      ),
+                      IconButton(
+                        tooltip: 'Move down',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.keyboard_arrow_down_rounded,
+                            color: idx < orderedAll.length - 1 ? c.teal : c.textMuted.withValues(alpha: 0.3)),
+                        onPressed: idx < orderedAll.length - 1
+                            ? () => setModal(() {
+                                  final item = orderedAll.removeAt(idx);
+                                  orderedAll.insert(idx + 1, item);
+                                })
+                            : null,
+                      ),
+                    ],
+                  );
+                }),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: c.mint, foregroundColor: const Color(0xFF041C16)),
+                    onPressed: () async {
+                      final ordered = orderedAll.where(selected.contains).toList();
+                      await SmartModeController.saveFavoriteActions(ordered);
+                      if (mounted) setState(() => _favoriteActions = ordered);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Save Favorites', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../config/app_branding.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
 
@@ -51,7 +52,7 @@ class HelpFullscreenGuide extends StatelessWidget {
             iconColor: c.warning,
             title: '4. Quick Settings Tiles & Widget',
             description:
-                'Add ModeMint Lock Screen, Power Menu, and Volume Panel Quick Settings tiles or the home-screen widget for 1-tap access.',
+                'Add ${AppBranding.appName} Lock Screen, Power Menu, and Volume Panel Quick Settings tiles or the home-screen widget for 1-tap access.',
           ),
           const SizedBox(height: 12),
           _buildTipCard(
@@ -100,7 +101,7 @@ class HelpFullscreenGuide extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'ModeMint uses multi-stage auto-docking, Payment Shield, and landscape detection so floating controls never obstruct games, videos, or UPI apps.',
+            '${AppBranding.appName} uses multi-stage auto-docking, Payment Shield, and landscape detection so floating controls never obstruct games, videos, or UPI apps.',
             style: TextStyle(fontSize: 13, height: 1.45, color: c.textSecondary),
           ),
         ],

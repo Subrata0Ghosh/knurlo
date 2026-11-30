@@ -1,8 +1,8 @@
-# ModeMint Architecture & Design System
+# Azovyn Architecture & Midnight Aurora Design System
 
 ## 1. High-Level Architecture
 
-ModeMint uses a single-process Flutter Material 3 frontend backed by Kotlin Android services over `MethodChannel('com.minimal.buttonassistant/channel')`. All configuration and usage logic run on-device with no external network backend.
+Azovyn uses a single-process Flutter Material 3 frontend backed by Kotlin Android services over `MethodChannel('com.minimal.buttonassistant/channel')`. All configuration and usage logic run on-device with no external network backend.
 
 ```mermaid
 flowchart TD
@@ -36,25 +36,26 @@ flowchart TD
 
 ## 2. Theme & Visual Design System
 
-Defined in [lib/theme/app_theme.dart](file:///c:/Users/sulat/Desktop/projects/flutter_workspace/tools_app/lib/theme/app_theme.dart) via `ModeMintColors` (`ThemeExtension<ModeMintColors>`), supporting **Dark** (default), **Light**, and **System** modes persisted under `modemint_theme_mode` in `SharedPreferences`.
+Defined in [lib/theme/app_theme.dart](file:///c:/Users/sulat/Desktop/projects/flutter_workspace/tools_app/lib/theme/app_theme.dart) via `ModeMintColors` (`ThemeExtension<ModeMintColors>`), implementing **Midnight Aurora — Premium Control Experience** across **Dark** (default), **Light** (*Aurora Daylight*), and **System** modes persisted under `modemint_theme_mode` in `SharedPreferences`.
 
 | Token | Dark Hex | Light Hex | Role |
 | :--- | :--- | :--- | :--- |
-| `background` | `#091326` | `#F4F7FB` | Root scaffold surface |
-| `surface` | `#111D30` | `#FFFFFF` | Cards, dialogs & sheets |
-| `surfaceElevated` | `#18243A` | `#EBF1F8` | Inner tiles, input fields & keycaps |
-| `mint` | `#35DDAA` | `#0EA57A` | Primary accent, active indicators |
-| `teal` | `#20BFC6` | `#0B9BA3` | Secondary accent, controls & ring midpoint |
-| `violet` | `#8B5CF6` | `#6D28D9` | Gradient highlights (rings, CTAs, Shorts guard) |
-| `textPrimary` | `#F4F7FB` | `#0E1A2B` | Headings & primary copy |
-| `textSecondary` | `#9BAAC0` | `#52647C` | Subtitles & metadata |
-| `textMuted` | `#697992` | `#7F90A6` | Disabled/inactive captions |
-| `border` | `#22314A` | `#D7E2EE` | 1px subtle card strokes |
-| `warning` | `#F59E0B` | `#D97706` | Permission/caution badges |
-| `danger` | `#EF5350` | `#DC2626` | Limit reached / strict block / destructive CTA |
+| `background` | `#080D1B` | `#F3F7FC` | Main scaffold background |
+| `secondaryBackground` | `#0D1628` | `#E9F1FA` | Secondary background / bottom navigation |
+| `surface` | `#121F34` | `#FFFFFF` | Card background |
+| `surfaceElevated` | `#192941` | `#E7F0FA` | Elevated surface, tiles & keycaps |
+| `mint` | `#45E6B0` | `#0D9468` | Aurora Mint primary accent |
+| `teal` / `cyan` | `#35DDF5` | `#0284C7` | Electric Cyan secondary accent & dial arc |
+| `violet` | `#A78BFA` | `#7C3AED` | Violet highlights |
+| `textPrimary` | `#F5F7FF` | `#0B1528` | Headings & primary copy |
+| `textSecondary` | `#A6B3C8` | `#475A77` | Subtitles & metadata |
+| `textMuted` | `#6B7B96` | `#7A8BA3` | Disabled/inactive captions |
+| `border` | `#233552` | `#D7E2EF` | 1px subtle card strokes |
+| `warning` | `#FFCA72` | `#B45309` | Caution & low battery badges |
+| `danger` | `#FF6B79` | `#DC2626` | Errors & strict limits |
 
 ### Reusable UI Kit ([lib/widgets/modemint_components.dart](file:///c:/Users/sulat/Desktop/projects/flutter_workspace/tools_app/lib/widgets/modemint_components.dart))
-- `ModeMintLogo` — Renders `assets/images/modemint_logo.png`.
+- `AzovynLogo` (`ModeMintLogo` compatibility alias) — Original vector hexagon-`A`-control-node `CustomPainter` emblem.
 - `ModeMintAppBar` — Unified top bar with optional logo, subtitle tagline, and top-right actions.
 - `DashboardCard` — 18px rounded surface card with subtle slate border.
 - `FeatureStatusCard` — Card with icon container, uppercase status badge (`ACTIVE`, `PAY SAFE`, `OFF`), and trailing control.

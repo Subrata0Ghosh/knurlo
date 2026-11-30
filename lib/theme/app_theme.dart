@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_branding.dart';
 
-/// Semantic color tokens for ModeMint, supporting both Dark and Light themes.
+/// Design tokens for the **Midnight Aurora — Premium Control Experience** palette.
 @immutable
 class ModeMintColors extends ThemeExtension<ModeMintColors> {
   final Color background;
+  final Color secondaryBackground;
   final Color surface;
   final Color surfaceElevated;
   final Color mint;
-  final Color teal;
+  final Color teal; // Electric cyan (#35DDF5 dark / #0284C7 light)
   final Color violet;
   final Color textPrimary;
   final Color textSecondary;
@@ -19,6 +21,7 @@ class ModeMintColors extends ThemeExtension<ModeMintColors> {
 
   const ModeMintColors({
     required this.background,
+    required this.secondaryBackground,
     required this.surface,
     required this.surfaceElevated,
     required this.mint,
@@ -32,39 +35,47 @@ class ModeMintColors extends ThemeExtension<ModeMintColors> {
     required this.danger,
   });
 
+  /// Alias matching the prompt's Electric Cyan token name.
+  Color get cyan => teal;
+
+  /// Primary Dark Theme — Midnight Aurora
   static const dark = ModeMintColors(
-    background: Color(0xFF091326),
-    surface: Color(0xFF111D30),
-    surfaceElevated: Color(0xFF18243A),
-    mint: Color(0xFF35DDAA),
-    teal: Color(0xFF20BFC6),
-    violet: Color(0xFF8B5CF6),
-    textPrimary: Color(0xFFF4F7FB),
-    textSecondary: Color(0xFF9BAAC0),
-    textMuted: Color(0xFF6A7D99),
-    border: Color(0xFF24344E),
-    warning: Color(0xFFF59E0B),
-    danger: Color(0xFFE05260),
+    background: Color(0xFF080D1B),
+    secondaryBackground: Color(0xFF0D1628),
+    surface: Color(0xFF121F34),
+    surfaceElevated: Color(0xFF192941),
+    mint: Color(0xFF45E6B0),
+    teal: Color(0xFF35DDF5),
+    violet: Color(0xFFA78BFA),
+    textPrimary: Color(0xFFF5F7FF),
+    textSecondary: Color(0xFFA6B3C8),
+    textMuted: Color(0xFF6B7B96),
+    border: Color(0xFF233552),
+    warning: Color(0xFFFFCA72),
+    danger: Color(0xFFFF6B79),
   );
 
+  /// Intentional Light Theme — Crisp Aurora Daylight
   static const light = ModeMintColors(
-    background: Color(0xFFF4F7FB),
+    background: Color(0xFFF3F7FC),
+    secondaryBackground: Color(0xFFE9F1FA),
     surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFEAF0F7),
-    mint: Color(0xFF0D9F78),
-    teal: Color(0xFF0E8C93),
-    violet: Color(0xFF6D28D9),
-    textPrimary: Color(0xFF0E1B2E),
-    textSecondary: Color(0xFF52647D),
-    textMuted: Color(0xFF7B8CA4),
-    border: Color(0xFFD6E1EE),
-    warning: Color(0xFFD97706),
-    danger: Color(0xFFD94854),
+    surfaceElevated: Color(0xFFE7F0FA),
+    mint: Color(0xFF0D9468),
+    teal: Color(0xFF0284C7),
+    violet: Color(0xFF7C3AED),
+    textPrimary: Color(0xFF0B1528),
+    textSecondary: Color(0xFF475A77),
+    textMuted: Color(0xFF7A8BA3),
+    border: Color(0xFFD7E2EF),
+    warning: Color(0xFFB45309),
+    danger: Color(0xFFDC2626),
   );
 
   @override
   ModeMintColors copyWith({
     Color? background,
+    Color? secondaryBackground,
     Color? surface,
     Color? surfaceElevated,
     Color? mint,
@@ -79,6 +90,7 @@ class ModeMintColors extends ThemeExtension<ModeMintColors> {
   }) {
     return ModeMintColors(
       background: background ?? this.background,
+      secondaryBackground: secondaryBackground ?? this.secondaryBackground,
       surface: surface ?? this.surface,
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
       mint: mint ?? this.mint,
@@ -98,6 +110,7 @@ class ModeMintColors extends ThemeExtension<ModeMintColors> {
     if (other is! ModeMintColors) return this;
     return ModeMintColors(
       background: Color.lerp(background, other.background, t)!,
+      secondaryBackground: Color.lerp(secondaryBackground, other.secondaryBackground, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
       mint: Color.lerp(mint, other.mint, t)!,
@@ -113,131 +126,101 @@ class ModeMintColors extends ThemeExtension<ModeMintColors> {
   }
 }
 
-/// Centralized ModeMint design tokens and Material 3 ThemeData definitions.
 class AppTheme {
-  static const String appName = 'ModeMint';
-  static const String tagline = 'Your phone. Your rules.';
+  static const String appName = AppBranding.appName;
+  static const String tagline = AppBranding.tagline;
 
-  // Dark palette constants (for static fallbacks & compatibility)
-  static const Color background = Color(0xFF091326);
-  static const Color surface = Color(0xFF111D30);
-  static const Color surfaceElevated = Color(0xFF18243A);
-  static const Color border = Color(0xFF24344E);
-
-  static const Color primaryMint = Color(0xFF35DDAA);
-  static const Color secondaryTeal = Color(0xFF20BFC6);
-  static const Color primaryPower = Color(0xFFE05260);
-  static const Color primaryPowerGlow = Color(0x24E05260);
-  static const Color primaryVolume = primaryMint;
-  static const Color primaryVolumeGlow = Color(0x2435DDAA);
-  static const Color accentSuccess = primaryMint;
-  static const Color accentWarning = Color(0xFFF59E0B);
-  static const Color accentPrimary = secondaryTeal;
-  static const Color cardBackground = surface;
-  static const Color divider = border;
-  static const Color accentDanger = Color(0xFFE05260);
-
-  static const Color textPrimary = Color(0xFFF4F7FB);
-  static const Color textSecondary = Color(0xFF9BAAC0);
-  static const Color textTertiary = Color(0xFF6A7D99);
-  static const Color textMuted = textTertiary;
-
-  // 8-pt spacing tokens
-  static const double spaceXs = 8;
-  static const double spaceSm = 12;
-  static const double spaceMd = 16;
-  static const double spaceLg = 24;
   static const double radiusCard = 18;
   static const double radiusControl = 14;
 
-  static ModeMintColors of(BuildContext context) {
-    return Theme.of(context).extension<ModeMintColors>() ?? ModeMintColors.dark;
-  }
+  static const Color background = Color(0xFF080D1B);
+  static const Color secondaryBackground = Color(0xFF0D1628);
+  static const Color cardColor = Color(0xFF121F34);
+  static const Color surfaceElevated = Color(0xFF192941);
+  static const Color electricCyan = Color(0xFF35DDF5);
+  static const Color auroraMint = Color(0xFF45E6B0);
+  static const Color violetAccent = Color(0xFFA78BFA);
 
-  static BoxDecoration cardDecoration({Color? borderColor, Color? color, BuildContext? context}) {
-    final c = context != null ? of(context) : ModeMintColors.dark;
-    return BoxDecoration(
-      color: color ?? c.surface,
-      borderRadius: BorderRadius.circular(radiusCard),
-      border: Border.all(color: borderColor ?? c.border, width: 1),
-    );
+  static ModeMintColors of(BuildContext context) {
+    return Theme.of(context).extension<ModeMintColors>() ??
+        (Theme.of(context).brightness == Brightness.dark
+            ? ModeMintColors.dark
+            : ModeMintColors.light);
   }
 
   static ThemeData get darkTheme => _buildTheme(Brightness.dark, ModeMintColors.dark);
-
   static ThemeData get lightTheme => _buildTheme(Brightness.light, ModeMintColors.light);
 
   static ThemeData _buildTheme(Brightness brightness, ModeMintColors c) {
     final isDark = brightness == Brightness.dark;
+    final colorScheme = ColorScheme(
+      brightness: brightness,
+      primary: c.mint,
+      onPrimary: isDark ? const Color(0xFF041C16) : Colors.white,
+      secondary: c.teal,
+      onSecondary: isDark ? const Color(0xFF041821) : Colors.white,
+      tertiary: c.violet,
+      onTertiary: isDark ? const Color(0xFF160E2E) : Colors.white,
+      error: c.danger,
+      onError: Colors.white,
+      surface: c.surface,
+      onSurface: c.textPrimary,
+      surfaceContainerHighest: c.surfaceElevated,
+      onSurfaceVariant: c.textSecondary,
+      outline: c.border,
+    );
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      colorScheme: colorScheme,
       scaffoldBackgroundColor: c.background,
       extensions: [c],
-      colorScheme: ColorScheme(
-        brightness: brightness,
-        primary: c.mint,
-        onPrimary: isDark ? const Color(0xFF062018) : Colors.white,
-        secondary: c.teal,
-        onSecondary: isDark ? const Color(0xFF061E24) : Colors.white,
-        error: c.danger,
-        onError: Colors.white,
-        surface: c.surface,
-        onSurface: c.textPrimary,
-      ),
-      cardTheme: CardThemeData(
-        color: c.surface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(radiusCard),
-          side: BorderSide(color: c.border, width: 1),
-        ),
-      ),
       appBarTheme: AppBarTheme(
-        backgroundColor: c.background,
+        backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         centerTitle: false,
-        iconTheme: IconThemeData(color: c.textPrimary),
         titleTextStyle: TextStyle(
           color: c.textPrimary,
-          fontSize: 19,
-          fontWeight: FontWeight.w700,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
           letterSpacing: -0.4,
+        ),
+        iconTheme: IconThemeData(color: c.textPrimary),
+      ),
+      cardTheme: CardThemeData(
+        color: c.surface,
+        elevation: isDark ? 0 : 0.8,
+        shadowColor: isDark ? Colors.transparent : const Color(0x140B1528),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: c.border, width: 1),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: c.surface,
+        backgroundColor: c.secondaryBackground,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: c.mint.withValues(alpha: isDark ? 0.16 : 0.14),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? c.mint : c.textSecondary,
-          );
-        }),
+        elevation: 0,
+        height: 68,
+        indicatorColor: c.teal.withValues(alpha: isDark ? 0.18 : 0.14),
         iconTheme: WidgetStateProperty.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return IconThemeData(
-            color: selected ? c.mint : c.textSecondary,
-            size: 22,
-          );
+          if (states.contains(WidgetState.selected)) {
+            return IconThemeData(color: c.teal, size: 22);
+          }
+          return IconThemeData(color: c.textSecondary, size: 22);
         }),
-      ),
-      sliderTheme: SliderThemeData(
-        activeTrackColor: c.mint,
-        inactiveTrackColor: c.surfaceElevated,
-        thumbColor: c.mint,
-        overlayColor: c.mint.withValues(alpha: 0.2),
-        trackHeight: 5,
-        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return TextStyle(color: c.teal, fontSize: 11.5, fontWeight: FontWeight.w700);
+          }
+          return TextStyle(color: c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500);
+        }),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return isDark ? const Color(0xFF062018) : Colors.white;
+            return isDark ? const Color(0xFF041C16) : Colors.white;
           }
           return c.textSecondary;
         }),
@@ -245,18 +228,34 @@ class AppTheme {
           if (states.contains(WidgetState.selected)) return c.mint;
           return c.surfaceElevated;
         }),
-        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return c.mint;
+          return c.border;
+        }),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: c.teal,
+        inactiveTrackColor: c.surfaceElevated,
+        thumbColor: c.mint,
+        overlayColor: c.teal.withValues(alpha: 0.16),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: c.surfaceElevated,
+        selectedColor: c.teal.withValues(alpha: 0.18),
+        labelStyle: TextStyle(color: c.textPrimary, fontSize: 12),
+        side: BorderSide(color: c.border),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return c.mint.withValues(alpha: 0.18);
+              return c.teal.withValues(alpha: 0.16);
             }
             return c.surfaceElevated;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return c.mint;
+            if (states.contains(WidgetState.selected)) return c.teal;
             return c.textSecondary;
           }),
           side: WidgetStateProperty.all(BorderSide(color: c.border)),

@@ -13,7 +13,7 @@ class PowerMenuTileService : TileService() {
         if (service != null) {
             service.showPowerMenu()
         } else {
-            Toast.makeText(this, "Enable ModeMint in Accessibility Settings for Power Menu", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Enable Azovyn in Accessibility Settings for Power Menu", Toast.LENGTH_SHORT).show()
         }
     }
 }
