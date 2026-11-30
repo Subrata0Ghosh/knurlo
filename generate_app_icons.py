@@ -1,112 +1,97 @@
 import os
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
+
+SOURCE_LOGO = r"C:/Users/sulat/.gemini/antigravity/brain/324b7c18-712c-4902-b5d2-6e2f28c391c1/app_icon_m_logo_v2_1796009303456.jpg"
+BG_COLOR = (6, 12, 26)
 
 
-def create_app_icon(size=512, is_round=False):
+def load_seamless_tile() -> Image.Image:
+    """
+    Loads the full 1024x1024 m-gear-key-shield source artwork and smoothly
+    blends only the outer 6% frame into #060C1A so it composites invisibly
+    on solid #060C1A backgrounds without clipping any part of the key or gear.
+    """
+    src = Image.open(SOURCE_LOGO).convert("RGBA")
+    w, h = src.size
+    edge_margin = int(w * 0.06)
+
+    mask = Image.new("L", (w, h), 255)
+    m_px = mask.load()
+    for y in range(h):
+        dy = min(y, h - 1 - y)
+        ay = 1.0 if dy >= edge_margin else (dy / float(edge_margin))
+        for x in range(w):
+            dx = min(x, w - 1 - x)
+            ax = 1.0 if dx >= edge_margin else (dx / float(edge_margin))
+            a = ax * ay
+            if a < 1.0:
+                m_px[x, y] = int(255 * a)
+
+    base = Image.new("RGBA", (w, h), (*BG_COLOR, 255))
+    overlay = Image.new("RGBA", (w, h), (*BG_COLOR, 255))
+    overlay.paste(src, (0, 0), mask)
+    return Image.alpha_composite(base, overlay)
+
+
+def make_adaptive_foreground(tile: Image.Image, canvas_size: int = 432, fill_ratio: float = 0.68) -> Image.Image:
+    """
+    Produces a seamless 432x432 foreground layer on matching #060C1A so Android's
+    adaptive launcher mask never reveals any inner box seam or clipped outline.
+    """
+    canvas = Image.new("RGBA", (canvas_size, canvas_size), (*BG_COLOR, 255))
+    target = int(canvas_size * fill_ratio)
+    scaled = tile.resize((target, target), Image.Resampling.LANCZOS)
+    offset = (canvas_size - target) // 2
+    canvas.paste(scaled, (offset, offset))
+    return canvas
+
+
+def make_square_badge(tile: Image.Image, size: int, rounded: bool = False, is_round: bool = False) -> Image.Image:
     scale = 4
     cs = size * scale
-    img = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
-    cx = cs / 2.0
-    cy = cs / 2.0
+    bg = Image.new("RGBA", (cs, cs), (*BG_COLOR, 255))
 
-    # 1. Background Mask
-    mask = Image.new("L", (cs, cs), 0)
-    mask_draw = ImageDraw.Draw(mask)
-    if is_round:
-        r = cs * 0.47
-        mask_draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
-    else:
-        pad = cs * 0.05
-        mask_draw.rounded_rectangle([pad, pad, cs - pad, cs - pad], radius=cs * 0.22, fill=255)
+    target = int(cs * 0.90)
+    fg = tile.resize((target, target), Image.Resampling.LANCZOS)
+    ox = (cs - target) // 2
+    oy = (cs - target) // 2
+    bg.paste(fg, (ox, oy))
 
-    # 2. ModeMint Deep Navy-Obsidian Gradient Background (#091326 -> #111D30 -> #0B1A2E)
-    bg = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
-    bg_draw = ImageDraw.Draw(bg)
-    for y in range(cs):
-        ratio = y / float(cs)
-        if ratio < 0.55:
-            t = ratio / 0.55
-            r = int(9 + (17 - 9) * t)
-            g = int(19 + (29 - 19) * t)
-            b = int(38 + (48 - 38) * t)
+    if is_round or rounded:
+        mask = Image.new("L", (cs, cs), 0)
+        md = ImageDraw.Draw(mask)
+        if is_round:
+            md.ellipse([0, 0, cs - 1, cs - 1], fill=255)
         else:
-            t = (ratio - 0.55) / 0.45
-            r = int(17 + (11 - 17) * t)
-            g = int(29 + (26 - 29) * t)
-            b = int(48 + (46 - 48) * t)
-        bg_draw.line([(0, y), (cs, y)], fill=(r, g, b, 255))
+            md.rounded_rectangle([0, 0, cs - 1, cs - 1], radius=int(cs * 0.22), fill=255)
+        out = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
+        out.paste(bg, (0, 0), mask)
+        bg = out
 
-    # Subtle radial mint glow
-    glow = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
-    glow_draw = ImageDraw.Draw(glow)
-    gr = cs * 0.36
-    glow_draw.ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=(53, 221, 170, 38))
-    glow = glow.filter(ImageFilter.GaussianBlur(cs * 0.11))
-    bg = Image.alpha_composite(bg, glow)
-
-    bg_masked = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
-    bg_masked.paste(bg, (0, 0), mask)
-
-    # Subtle slate-mint border
-    stroke_layer = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
-    stroke_draw = ImageDraw.Draw(stroke_layer)
-    if is_round:
-        r = cs * 0.47
-        stroke_draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(53, 221, 170, 64), width=int(cs * 0.015))
-    else:
-        pad = cs * 0.05
-        stroke_draw.rounded_rectangle(
-            [pad, pad, cs - pad, cs - pad],
-            radius=cs * 0.22,
-            outline=(53, 221, 170, 64),
-            width=int(cs * 0.015),
-        )
-    bg_masked = Image.alpha_composite(bg_masked, stroke_layer)
-
-    # 3. ModeMint Shield-Arc + Power Notch + Geometric 'M'
-    motif = Image.new("RGBA", (cs, cs), (0, 0, 0, 0))
-    md = ImageDraw.Draw(motif)
-
-    ring_r = cs * 0.30
-    ring_w = max(4, int(cs * 0.042))
-    md.arc(
-        [cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r],
-        start=315,
-        end=225,
-        fill=(53, 221, 170, 245),
-        width=ring_w,
-    )
-    # Top power/mode vertical bar
-    md.line(
-        [(cx, cy - ring_r - ring_w * 0.6), (cx, cy - ring_r + ring_w * 0.9)],
-        fill=(32, 191, 198, 255),
-        width=ring_w,
-    )
-
-    # Geometric 'M'
-    m_w = cs * 0.28
-    m_top = cy - cs * 0.08
-    m_bot = cy + cs * 0.14
-    m_mid = cy + cs * 0.05
-    m_stroke = max(4, int(cs * 0.045))
-    pts = [
-        (cx - m_w / 2.0, m_bot),
-        (cx - m_w / 2.0, m_top),
-        (cx, m_mid),
-        (cx + m_w / 2.0, m_top),
-        (cx + m_w / 2.0, m_bot),
-    ]
-    md.line(pts, fill=(244, 247, 251, 255), width=m_stroke, joint="curve")
-
-    # Mint dot below M apex
-    dot_r = cs * 0.032
-    md.ellipse([cx - dot_r, m_bot - dot_r * 0.6, cx + dot_r, m_bot + dot_r * 1.4], fill=(53, 221, 170, 255))
-
-    final_img = Image.alpha_composite(bg_masked, motif)
-    return final_img.resize((size, size), Image.Resampling.LANCZOS)
+    return bg.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def main():
+    root = r"c:\Users\sulat\Desktop\projects\flutter_workspace\tools_app"
+    res = os.path.join(root, "android", "app", "src", "main", "res")
+
+    tile = load_seamless_tile()
+
+    # 1. In-app logo (crisp 512x512 seamless square badge clipped cleanly in Flutter)
+    assets_dir = os.path.join(root, "assets", "images")
+    os.makedirs(assets_dir, exist_ok=True)
+    make_square_badge(tile, 512, rounded=False, is_round=False).save(
+        os.path.join(assets_dir, "modemint_logo.png"), "PNG"
+    )
+
+    # 2. Android adaptive foreground (seamless #060C1A canvas matching ic_launcher_background)
+    fg_dir = os.path.join(res, "drawable-nodpi")
+    os.makedirs(fg_dir, exist_ok=True)
+    make_adaptive_foreground(tile, 432, 0.68).save(
+        os.path.join(fg_dir, "modemint_logo_fg.png"), "PNG"
+    )
+
+    # 3. Legacy mipmap densities + root launcher/store icons
     densities = {
         "mipmap-mdpi": 48,
         "mipmap-hdpi": 72,
@@ -114,18 +99,23 @@ def main():
         "mipmap-xxhdpi": 144,
         "mipmap-xxxhdpi": 192,
     }
-    base_res = r"c:\Users\sulat\Desktop\projects\flutter_workspace\tools_app\android\app\src\main\res"
     for folder, size in densities.items():
-        folder_path = os.path.join(base_res, folder)
+        folder_path = os.path.join(res, folder)
         os.makedirs(folder_path, exist_ok=True)
-        create_app_icon(size=size, is_round=False).save(os.path.join(folder_path, "ic_launcher.png"), "PNG")
-        create_app_icon(size=size, is_round=True).save(os.path.join(folder_path, "ic_launcher_round.png"), "PNG")
-        print(f"Generated {folder}: {size}x{size}")
+        make_square_badge(tile, size, rounded=True, is_round=False).save(
+            os.path.join(folder_path, "ic_launcher.png"), "PNG"
+        )
+        make_square_badge(tile, size, rounded=False, is_round=True).save(
+            os.path.join(folder_path, "ic_launcher_round.png"), "PNG"
+        )
 
-    store_icon = create_app_icon(size=512, is_round=False)
-    store_icon.save(r"c:\Users\sulat\Desktop\projects\flutter_workspace\tools_app\app_icon_512.png", "PNG")
-    store_icon.save(r"c:\Users\sulat\Desktop\projects\flutter_workspace\tools_app\launcher_icon.png", "PNG")
-    print("Generated app_icon_512.png and launcher_icon.png")
+    make_square_badge(tile, 512, rounded=True, is_round=False).save(
+        os.path.join(root, "app_icon_512.png"), "PNG"
+    )
+    make_square_badge(tile, 512, rounded=True, is_round=False).save(
+        os.path.join(root, "launcher_icon.png"), "PNG"
+    )
+    print("Generated seamless edge-to-edge ModeMint icons.")
 
 
 if __name__ == "__main__":

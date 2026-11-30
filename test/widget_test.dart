@@ -201,7 +201,8 @@ void main() {
     // Home dashboard branding & sections
     expect(find.text('ModeMint'), findsOneWidget);
     expect(find.text('Your phone. Your rules.'), findsOneWidget);
-    expect(find.text('Search tools...'), findsOneWidget);
+    expect(find.byTooltip('Search Tools'), findsOneWidget);
+    expect(find.text('Search tools...'), findsNothing);
     expect(find.text('Virtual Hardware Keys'), findsOneWidget);
     expect(find.text('ModeMint Suite'), findsOneWidget);
     expect(find.text('Payment Shield'), findsOneWidget);

@@ -10,16 +10,8 @@ class ModeMintLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.of(context);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: const Color(0xFF070C17),
-        borderRadius: BorderRadius.circular(size * 0.26),
-        border: Border.all(color: c.mint.withValues(alpha: 0.4), width: 1),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.24),
       child: Image.asset(
         'assets/images/modemint_logo.png',
         width: size,

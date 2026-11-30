@@ -681,8 +681,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           children: [
-            // Greeting, Date & Search Pill
+            // Greeting & Date
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
                   child: Column(
@@ -691,7 +692,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       Text(
                         _greetingText(),
                         style: TextStyle(
-                          fontSize: 21,
+                          fontSize: 22,
                           fontWeight: FontWeight.w800,
                           color: c.textPrimary,
                           letterSpacing: -0.5,
@@ -700,34 +701,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       const SizedBox(height: 2),
                       Text(
                         _formattedDate(),
-                        style: TextStyle(fontSize: 12.5, color: c.textSecondary, fontWeight: FontWeight.w500),
+                        style: TextStyle(fontSize: 13, color: c.textSecondary, fontWeight: FontWeight.w500),
                       ),
                     ],
                   ),
                 ),
-                InkWell(
-                  onTap: _openSearchLauncher,
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                if (_activeMode != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: c.border),
+                      color: c.mint.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.mint.withValues(alpha: 0.4)),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.search_rounded, size: 15, color: c.teal),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Search tools...',
-                          style: TextStyle(color: c.textSecondary, fontSize: 12, fontWeight: FontWeight.w500),
-                        ),
-                      ],
+                    child: Text(
+                      '${SmartModeController.modes.firstWhere((m) => m.id == _activeMode).name} Mode',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.mint),
                     ),
                   ),
-                ),
               ],
             ),
             const SizedBox(height: 14),
