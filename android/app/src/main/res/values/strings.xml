@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Azovyn</string>
-    <string name="accessibility_service_label">Azovyn Device Control &amp; Focus Helper</string>
+    <string name="app_name">Knurlo</string>
+    <string name="accessibility_service_label">Knurlo Device Control &amp; Focus Helper</string>
     <string name="accessibility_service_description">Used for virtual Lock/Power/Screenshot keys, hiding overlays during PhonePe/Paytm/banking payments, scheduled app blocking, website URL blocking, and short-video limits. Never reads or transmits personal data or payment screens.</string>
 
-    <string name="notification_channel_name">Azovyn Controls</string>
+    <string name="notification_channel_name">Knurlo Controls</string>
     <string name="notification_channel_desc">Persistent quick access controls for Volume, Power, and Payment Safe Mode</string>
-    <string name="notification_title">Azovyn Active</string>
+    <string name="notification_title">Knurlo Active</string>
     <string name="notification_text">Quick device controls and focus protection</string>
 
     <string name="action_vol_down">Vol -</string>
@@ -18,6 +18,6 @@
     <string name="tile_lock_label">Lock Screen</string>
     <string name="tile_power_label">Power Menu</string>
     <string name="tile_volume_label">Volume Panel</string>
-    <string name="widget_name">Azovyn Quick Controls</string>
-    <string name="device_admin_description">Protects Azovyn from being uninstalled while a user-configured Strict Focus Lock period is active. Automatically unlocks when your timer finishes.</string>
+    <string name="widget_name">Knurlo Quick Controls</string>
+    <string name="device_admin_description">Protects Knurlo from being uninstalled while a user-configured Strict Focus Lock period is active. Automatically unlocks when your timer finishes.</string>
 </resources>

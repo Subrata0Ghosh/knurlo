@@ -147,16 +147,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   String _greetingText() {
     final h = DateTime.now().hour;
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
+    if (h < 12) return 'Good morning.';
+    if (h < 17) return 'Good afternoon.';
+    return 'Good evening.';
   }
 
   String _formattedDate() {
     final now = DateTime.now();
-    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return '${weekdays[now.weekday - 1]}, ${months[now.month - 1]} ${now.day}';
+    const weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    return '${weekdays[now.weekday - 1]} · ${months[now.month - 1]} ${now.day.toString().padLeft(2, '0')}';
   }
 
   String _formatDuration(int mins) {
@@ -166,7 +166,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleAssistant(bool enable) async {
-    if (enable && !((_permissions['overlay'] ?? false) && (_permissions['accessibility'] ?? false))) {
+    final hasA11y = _permissions['accessibility'] ?? false;
+    final hasOverlay = _permissions['overlay'] ?? false;
+    if (enable && !hasA11y && !hasOverlay) {
       await Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
@@ -236,23 +238,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       isScrollControlled: true,
       backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Center(
                 child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(10)),
+                  width: 36,
+                  height: 3.5,
+                  decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(4)),
                 ),
               ),
               const SizedBox(height: 16),
-              Text('Configure Custom Mode', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary)),
+              Text('Configure Custom Mode', style: AppTheme.editorialDisplay(context, size: 20)),
               const SizedBox(height: 12),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -299,10 +301,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: c.mint,
-                    foregroundColor: const Color(0xFF062018),
+                    backgroundColor: c.signal,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () async {
                     await SmartModeController.saveCustomModeConfig({
@@ -330,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final c = AppTheme.of(context);
     if (_isLoading) {
       return Scaffold(
-        body: Center(child: CircularProgressIndicator(color: c.mint)),
+        body: Center(child: CircularProgressIndicator(color: c.signal)),
       );
     }
 
@@ -350,36 +352,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : const SizedBox.shrink(),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: StudioBottomDock(
         selectedIndex: _selectedTabIndex,
-        onDestinationSelected: (idx) {
+        onSelected: (idx) {
           setState(() {
             _selectedTabIndex = idx;
             _visitedTabs.add(idx);
           });
           if (idx == 0) _refreshDashboard();
         },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.touch_app_outlined),
-            selectedIcon: Icon(Icons.touch_app_rounded),
-            label: 'Control',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.spa_outlined),
-            selectedIcon: Icon(Icons.spa_rounded),
-            label: 'Focus',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.build_outlined),
-            selectedIcon: Icon(Icons.build_rounded),
-            label: 'Tools',
-          ),
+        items: [
+          (code: '01', label: 'Home', icon: Icons.grid_goldenratio_rounded, activeColor: c.textPrimary),
+          (code: '02', label: 'Control', icon: Icons.tune_rounded, activeColor: c.signal),
+          (code: '03', label: 'Focus', icon: Icons.timer_outlined, activeColor: c.sage),
+          (code: '04', label: 'Tools', icon: Icons.handyman_outlined, activeColor: c.ochre),
         ],
       ),
     );
@@ -398,22 +384,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (
         'Payment Shield',
         'Auto-hide overlays on UPI & bank apps',
-        Icons.verified_user_rounded,
-        c.mint,
+        Icons.verified_user_outlined,
+        c.cobalt,
         () => _jumpToTab(1),
       ),
       (
         'Floating Assistant & Keys',
         'Pill position, size, tap & swipe actions',
-        Icons.touch_app_rounded,
-        c.teal,
+        Icons.touch_app_outlined,
+        c.signal,
         () => _jumpToTab(1),
       ),
       (
         'Short-Video Guard',
         'Block Shorts & Reels across apps',
-        Icons.play_disabled_rounded,
-        c.violet,
+        Icons.play_disabled_outlined,
+        c.plum,
         () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const BlockerScreen()),
@@ -421,9 +407,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       (
         'Scheduled App Blocker',
-        'Weekday rules & custom app restrictions',
-        Icons.shield_rounded,
-        c.teal,
+        'Weekday rules & Strict Focus Lock',
+        Icons.shield_outlined,
+        c.signal,
         () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const BlockerScreen()),
@@ -432,8 +418,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (
         'Website Blocker',
         'Block only specific domains in mobile browsers',
-        Icons.public_off_rounded,
-        c.teal,
+        Icons.public_off_outlined,
+        c.cobalt,
         () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const BlockerScreen()),
@@ -441,16 +427,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       (
         'Focus Timer & Wellbeing',
-        'Pomodoro, Box Breathing & 7-day usage',
-        Icons.spa_rounded,
-        c.mint,
+        'Chronometer, Box Breathing & 7-day usage',
+        Icons.spa_outlined,
+        c.sage,
         () => _jumpToTab(2),
       ),
       (
         'Auto Wallpaper Engine',
         'Gallery shuffle, folders & day-wise',
-        Icons.wallpaper_rounded,
-        c.violet,
+        Icons.wallpaper_outlined,
+        c.plum,
         () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const WallpaperScreen()),
@@ -459,15 +445,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       (
         'Power & Device Tools',
         'Battery, Flashlight, Extra Dim, Volume',
-        Icons.build_rounded,
-        c.teal,
+        Icons.handyman_outlined,
+        c.ochre,
         () => _jumpToTab(3),
       ),
       (
         'Permission Centre',
         'Accessibility, Overlay, Usage & disclosures',
-        Icons.security_rounded,
-        c.mint,
+        Icons.security_outlined,
+        c.cobalt,
         () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
@@ -475,8 +461,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       (
         'Settings & Backup',
-        'Theme, Charging alerts, Export/Import JSON',
-        Icons.settings_rounded,
+        'Theme, Notifications, Export/Import JSON',
+        Icons.settings_outlined,
         c.textSecondary,
         () => Navigator.push(
               context,
@@ -490,9 +476,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       isScrollControlled: true,
       backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) {
           final filtered = items.where((item) {
@@ -512,29 +496,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: c.border,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  width: 36,
+                  height: 3.5,
+                  decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(4)),
                 ),
                 const SizedBox(height: 14),
                 TextField(
                   autofocus: true,
                   style: TextStyle(color: c.textPrimary, fontSize: 14.5),
                   decoration: InputDecoration(
-                    hintText: 'Search tools, guards, settings...',
-                    hintStyle: TextStyle(color: c.textMuted),
-                    prefixIcon: Icon(Icons.search_rounded, color: c.teal),
+                    hintText: 'Index search: guard, volume, payment, wallpaper...',
+                    hintStyle: TextStyle(color: c.textMuted, fontSize: 13),
+                    prefixIcon: Icon(Icons.search_rounded, color: c.signal),
                     filled: true,
-                    fillColor: c.surfaceElevated,
+                    fillColor: c.background,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(8),
                       borderSide: BorderSide(color: c.border),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(8),
                       borderSide: BorderSide(color: c.border),
                     ),
                   ),
@@ -546,25 +527,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: ListView.separated(
                     shrinkWrap: true,
                     itemCount: filtered.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    separatorBuilder: (_, _) => Divider(height: 1, color: c.border),
                     itemBuilder: (_, idx) {
                       final it = filtered[idx];
-                      return ListTile(
-                        dense: true,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                        tileColor: c.surfaceElevated,
-                        leading: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: it.$4.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(it.$3, color: it.$4, size: 19),
-                        ),
-                        title: Text(it.$1, style: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w700, fontSize: 13.5)),
-                        subtitle: Text(it.$2, style: TextStyle(color: c.textSecondary, fontSize: 11.5)),
-                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary, size: 18),
+                      return StudioLedgerRow(
+                        icon: it.$3,
+                        title: it.$1,
+                        subtitle: it.$2,
+                        statusColor: it.$4,
                         onTap: () {
                           Navigator.pop(ctx);
                           it.$5();
@@ -581,83 +551,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showQuickModesSheet() async {
-    final c = AppTheme.of(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Smart Modes',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: c.textPrimary),
-                ),
-                if (_activeMode != null)
-                  TextButton(
-                    onPressed: () async {
-                      await SmartModeController.clearActiveMode();
-                      if (mounted) setState(() => _activeMode = null);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                    child: Text('Clear', style: TextStyle(color: c.teal, fontWeight: FontWeight.w700)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: SmartModeController.modes.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.55,
-              ),
-              itemBuilder: (_, idx) {
-                final m = SmartModeController.modes[idx];
-                return ModeCard(
-                  icon: m.icon,
-                  name: m.name,
-                  subtitle: m.subtitle,
-                  isActive: _activeMode == m.id,
-                  accentColor: m.id == SmartModeId.payment ? c.teal : c.mint,
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    _onModeTapped(m);
-                  },
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHomeTab(ModeMintColors c) {
+  Widget _buildHomeTab(KnurloColors c) {
     final serviceRunning = _permissions['serviceRunning'] ?? false;
     final paymentPaused = _permissions['paymentPaused'] ?? false;
-    final grantedList = [
-      _permissions['accessibility'] ?? false,
+    final a11yOk = _permissions['accessibility'] ?? false;
+    final grantedCount = [
+      a11yOk,
       _permissions['overlay'] ?? false,
       _permissions['notification'] ?? false,
       _permissions['usageStats'] ?? false,
       _permissions['batteryOptimization'] ?? false,
       _permissions['dndAccess'] ?? false,
-    ];
-    final grantedCount = grantedList.where((e) => e).length;
-    final coreMissing = !(_permissions['accessibility'] ?? false) || !(_permissions['overlay'] ?? false);
+    ].where((e) => e).length;
+    final coreMissing = !a11yOk;
 
     return Scaffold(
       appBar: ModeMintAppBar(
@@ -667,14 +573,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         actions: [
           IconButton(
             tooltip: 'Search Tools',
-            icon: Icon(Icons.search_rounded, color: c.textSecondary),
+            icon: Icon(Icons.search_rounded, color: c.textPrimary),
             onPressed: _openSearchLauncher,
           ),
           IconButton(
             tooltip: 'Permission Centre',
             icon: Icon(
-              coreMissing ? Icons.security_update_warning_rounded : Icons.verified_user_outlined,
-              color: coreMissing ? c.warning : c.mint,
+              coreMissing ? Icons.shield_outlined : Icons.verified_user_outlined,
+              color: coreMissing ? c.ochre : c.cobalt,
             ),
             onPressed: () => Navigator.push(
               context,
@@ -683,7 +589,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Settings',
-            icon: Icon(Icons.settings_outlined, color: c.textSecondary),
+            icon: Icon(Icons.settings_outlined, color: c.textPrimary),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => SettingsScreen(themeController: _themeController)),
@@ -693,85 +599,78 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
       body: RefreshIndicator(
         onRefresh: _refreshDashboard,
+        color: c.signal,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
           children: [
-            // Greeting & Date
+            // Editorial Masthead Greeting & Active Mode Stamp
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(_formattedDate(), style: AppTheme.studioLabel(context)),
+                      const SizedBox(height: 4),
                       Text(
                         _greetingText(),
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: c.textPrimary,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _formattedDate(),
-                        style: TextStyle(fontSize: 13, color: c.textSecondary, fontWeight: FontWeight.w500),
+                        style: AppTheme.editorialDisplay(context, size: 28),
                       ),
                     ],
                   ),
                 ),
                 if (_activeMode != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: c.mint.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: c.mint.withValues(alpha: 0.4)),
-                    ),
-                    child: Text(
-                      '${SmartModeController.modes.firstWhere((m) => m.id == _activeMode).name} Mode',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.mint),
+                  InkWell(
+                    onTap: () async {
+                      await SmartModeController.clearActiveMode();
+                      setState(() => _activeMode = null);
+                    },
+                    borderRadius: BorderRadius.circular(6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: c.signal.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: c.signal),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${SmartModeController.modes.firstWhere((m) => m.id == _activeMode).name.toUpperCase()} MODE',
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: c.signal,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          Icon(Icons.close_rounded, size: 13, color: c.signal),
+                        ],
+                      ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
-            // Split 2-Column Hero Row (System Status + Quick Status)
-            _buildHeroStatusRow(
+            // Asymmetric Editorial Instrument Status Sheet (No gradients, no split boxy cards)
+            _buildInstrumentStatusPlate(
               c,
               coreMissing: coreMissing,
               serviceRunning: serviceRunning,
               paymentPaused: paymentPaused,
               grantedCount: grantedCount,
             ),
-            const SizedBox(height: 14),
-
-            // Virtual Hardware Keys Quick Strip
-            _buildVirtualKeysStrip(c, serviceRunning: serviceRunning),
             const SizedBox(height: 18),
 
-            // 2x3 Azovyn Feature Grid
-            const SectionHeader(title: '${AppBranding.appName} Suite'),
-            const SizedBox(height: 10),
-            _buildFeatureGrid(c, paymentPaused: paymentPaused),
-            const SizedBox(height: 20),
-
-            // Important Quick Actions
-            SectionHeader(
-              title: 'Quick Actions',
-              actionLabel: 'Customize',
-              onAction: _customizeQuickActions,
-            ),
-            const SizedBox(height: 10),
-            _buildQuickActionsGrid(c),
-            const SizedBox(height: 20),
-
-            // Smart Modes
-            SectionHeader(
+            // 01 / Smart Modes Horizontal Selector Ribbon
+            StudioSectionLabel(
+              index: '01',
               title: 'Smart Modes',
-              actionLabel: _activeMode != null ? 'Clear' : 'Custom',
+              actionLabel: _activeMode != null ? 'Clear Mode' : 'Custom Setup',
               onAction: () async {
                 if (_activeMode != null) {
                   await SmartModeController.clearActiveMode();
@@ -780,335 +679,185 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   await _showCustomModeSheet();
                 }
               },
+              accentColor: c.signal,
             ),
             const SizedBox(height: 10),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: SmartModeController.modes.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.45,
+            SizedBox(
+              height: 40,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: SmartModeController.modes.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, idx) {
+                  final m = SmartModeController.modes[idx];
+                  final active = _activeMode == m.id;
+                  final accent = m.id == SmartModeId.payment ? c.cobalt : c.signal;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _onModeTapped(m),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      decoration: BoxDecoration(
+                        color: active ? accent : c.surface,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: active ? accent : c.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(m.icon, size: 15, color: active ? Colors.white : c.textSecondary),
+                          const SizedBox(width: 6),
+                          Text(
+                            m.name,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: active ? Colors.white : c.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
-              itemBuilder: (context, idx) {
-                final m = SmartModeController.modes[idx];
-                return ModeCard(
-                  icon: m.icon,
-                  name: m.name,
-                  subtitle: m.subtitle,
-                  isActive: _activeMode == m.id,
-                  accentColor: m.id == SmartModeId.payment ? c.teal : c.mint,
-                  onTap: () => _onModeTapped(m),
-                );
-              },
             ),
             const SizedBox(height: 20),
 
-            // Today's Overview Cards
-            const SectionHeader(title: "Today's Overview"),
-            const SizedBox(height: 10),
+            // 02 / Bare-Metal Hardware Key Strip (Not boxed inside a card)
             Row(
               children: [
                 Expanded(
-                  child: _overviewMiniCard(
-                    c: c,
-                    icon: Icons.timer_outlined,
-                    color: c.mint,
-                    value: '${_focusMinutesToday}m',
-                    label: 'Focus ($_focusSessionsToday sess)',
-                    onTap: () => _jumpToTab(2),
+                  child: StudioSectionLabel(
+                    index: '02',
+                    title: 'Virtual Hardware Keys',
+                    accentColor: c.signal,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _overviewMiniCard(
-                    c: c,
-                    icon: Icons.shield_outlined,
-                    color: c.teal,
-                    value: _blockerEnabled ? '$_blockedAppsCount apps' : 'Off',
-                    label: '$_activeSchedulesCount sched • $_blockedWebsitesCount sites • ${_shortsMode == "off" ? "Shorts Off" : "$_shortsToday shorts"}',
-                    onTap: () => _jumpToTab(2),
+                const SizedBox(width: 12),
+                Text(
+                  serviceRunning ? 'PILL ON' : 'PILL OFF',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: serviceRunning ? c.signal : c.textMuted,
                   ),
                 ),
+                const SizedBox(width: 6),
+                Switch(value: _settings.overlayEnabled, onChanged: _toggleAssistant),
               ],
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: DashboardCard(
-                    onTap: () => _jumpToTab(2),
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(9),
-                          decoration: BoxDecoration(
-                            color: c.teal.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(Icons.donut_large_rounded, color: c.teal, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Screen Time',
-                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                              const SizedBox(height: 2),
-                              Text(
-                                (_permissions['usageStats'] ?? false)
-                                    ? '${_formatDuration(_screenTimeMinutesToday)} • $_unlocksToday unlocks'
-                                    : 'Enable Usage Access',
-                                style: TextStyle(fontSize: 11.5, color: c.textSecondary),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: DashboardCard(
-                    onTap: () => _jumpToTab(3),
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _isBatteryCharging ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded,
-                          color: _isBatteryCharging ? c.mint : c.teal,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '$_batteryLevel%',
-                                style: TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: _isBatteryCharging ? c.mint : c.textPrimary,
-                                  fontFeatures: const [FontFeature.tabularFigures()],
-                                ),
-                              ),
-                              Text(
-                                _isBatteryCharging ? 'Charging' : 'Battery',
-                                style: TextStyle(fontSize: 11, color: c.textSecondary),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            _buildHardwareKeybar(c),
+            const SizedBox(height: 20),
 
-            if (_recentTools.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              const SectionHeader(title: 'Recently Used Tools'),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _recentTools.map((tool) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: c.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Text(tool, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
-                  );
-                }).toList(),
-              ),
-            ],
+            // 03 / Quick Actions
+            StudioSectionLabel(
+              index: '03',
+              title: 'Quick Actions',
+              actionLabel: 'Customize',
+              onAction: _customizeQuickActions,
+              accentColor: c.ochre,
+            ),
+            const SizedBox(height: 10),
+            _buildQuickActionsGrid(c),
+            const SizedBox(height: 20),
+
+            // 04 / Studio Directory (Hairline editorial ledger — no 2x3 card grid)
+            StudioSectionLabel(
+              index: '04',
+              title: '${AppBranding.appName} Suite',
+              accentColor: c.cobalt,
+            ),
+            const SizedBox(height: 4),
+            _buildStudioDirectory(c, paymentPaused: paymentPaused),
+            const SizedBox(height: 18),
+
+            // Personalized Activity Summary Banner
+            _buildDailyActivityNote(c),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildHeroStatusRow(
-    ModeMintColors c, {
+  Widget _buildInstrumentStatusPlate(
+    KnurloColors c, {
     required bool coreMissing,
     required bool serviceRunning,
     required bool paymentPaused,
     required int grantedCount,
   }) {
-    final heroAccent = coreMissing
-        ? c.warning
-        : (paymentPaused ? c.teal : c.mint);
-    final heroTitle = coreMissing
-        ? 'SETUP\nNEEDED'
-        : (paymentPaused ? 'PAYMENT\nSAFE' : 'SYSTEM\nSECURE');
-    final heroBadge = coreMissing
-        ? 'Grant Core Access'
-        : (serviceRunning ? 'Assistant Active' : 'Protection Ready');
+    final statusColor = coreMissing ? c.ochre : (paymentPaused ? c.cobalt : c.sage);
+    final headline = coreMissing
+        ? 'Core Access Needed'
+        : (paymentPaused
+            ? 'Payment Shield Paused'
+            : (serviceRunning ? 'Studio Console Armed' : 'Protection Standing By'));
+    final actionText = coreMissing
+        ? 'Review Permissions'
+        : (serviceRunning ? 'Floating pill live — tap to pause' : 'Tap to launch floating pill');
 
-    return IntrinsicHeight(
+    return StudioSheet(
+      leftAccent: statusColor,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      onTap: () {
+        if (coreMissing) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+          ).then((_) => _refreshDashboard());
+        } else {
+          _toggleAssistant(!_settings.overlayEnabled);
+        }
+      },
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
-            flex: 11,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(18),
-              onTap: () {
-                if (coreMissing) {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
-                  ).then((_) => _refreshDashboard());
-                } else {
-                  _toggleAssistant(!_settings.overlayEnabled);
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      heroAccent.withValues(alpha: 0.28),
-                      c.violet.withValues(alpha: 0.22),
-                      c.surfaceElevated,
-                    ],
-                  ),
-                  border: Border.all(color: heroAccent.withValues(alpha: 0.45), width: 1.2),
+            flex: 12,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('SYSTEM STATUS', style: AppTheme.studioLabel(context, size: 9.5, color: statusColor)),
+                const SizedBox(height: 4),
+                Text(
+                  headline,
+                  style: AppTheme.editorialDisplay(context, size: 19),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          heroTitle,
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            height: 1.15,
-                            letterSpacing: 0.3,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: heroAccent.withValues(alpha: 0.2),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            coreMissing ? Icons.warning_amber_rounded : Icons.verified_user_rounded,
-                            size: 16,
-                            color: heroAccent,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: c.background.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: heroAccent.withValues(alpha: 0.35)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            serviceRunning ? Icons.check_circle_rounded : Icons.radio_button_checked_rounded,
-                            size: 13,
-                            color: heroAccent,
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              heroBadge,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 4),
+                Text(
+                  actionText,
+                  style: TextStyle(fontSize: 11.5, color: c.textSecondary, height: 1.3),
                 ),
-              ),
+              ],
             ),
           ),
-          const SizedBox(width: 10),
+          Container(
+            width: 1,
+            height: 74,
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            color: c.border,
+          ),
           Expanded(
-            flex: 10,
-            child: DashboardCard(
-              padding: const EdgeInsets.all(14),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
-              ).then((_) => _refreshDashboard()),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Quick Status',
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Icon(Icons.chevron_right_rounded, size: 16, color: c.textSecondary),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  _quickStatusRow(
-                    c,
-                    dotColor: coreMissing ? c.warning : c.mint,
-                    label: 'Perms',
-                    value: '$grantedCount/6',
-                  ),
-                  const SizedBox(height: 4),
-                  _quickStatusRow(
-                    c,
-                    dotColor: _shortsMode == 'off' ? c.textMuted : c.violet,
-                    label: 'Shorts',
-                    value: _shortsMode == 'off' ? 'Off' : '$_shortsToday',
-                  ),
-                  const SizedBox(height: 4),
-                  _quickStatusRow(
-                    c,
-                    dotColor: _focusMinutesToday > 0 ? c.teal : c.textMuted,
-                    label: 'Focus',
-                    value: '${_focusMinutesToday}m',
-                  ),
-                ],
-              ),
+            flex: 9,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ledgerMetric('PERMS', '$grantedCount/6', coreMissing ? c.ochre : c.cobalt, c),
+                const SizedBox(height: 5),
+                _ledgerMetric('FOCUS', '${_focusMinutesToday}m', _focusMinutesToday > 0 ? c.sage : c.textMuted, c),
+                const SizedBox(height: 5),
+                _ledgerMetric('SHORTS', _shortsMode == 'off' ? 'OFF' : '$_shortsToday', c.plum, c),
+                const SizedBox(height: 5),
+                _ledgerMetric(
+                  _isBatteryCharging ? 'CHG' : 'BATT',
+                  '$_batteryLevel%',
+                  _isBatteryCharging ? c.ochre : c.textPrimary,
+                  c,
+                ),
+              ],
             ),
           ),
         ],
@@ -1116,250 +865,103 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _quickStatusRow(
-    ModeMintColors c, {
-    required Color dotColor,
-    required String label,
-    required String value,
-  }) {
+  Widget _ledgerMetric(String label, String val, Color color, KnurloColors c) {
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 7),
-        Expanded(
-          child: Text(
-            label,
-            style: TextStyle(color: c.textSecondary, fontSize: 12),
-          ),
-        ),
+        Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: c.textMuted)),
         Text(
-          value,
+          val,
           style: TextStyle(
-            color: c.textPrimary,
-            fontSize: 12,
+            fontFamily: 'monospace',
+            fontSize: 11.5,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
+            color: color,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildVirtualKeysStrip(ModeMintColors c, {required bool serviceRunning}) {
-    return DashboardCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Virtual Hardware Keys',
-                      style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      serviceRunning
-                          ? 'Floating assistant pill active on screen'
-                          : 'One-tap system & floating key controls',
-                      style: TextStyle(color: c.textSecondary, fontSize: 11.5),
-                    ),
-                  ],
-                ),
-              ),
-              Switch(value: _settings.overlayEnabled, onChanged: _toggleAssistant),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _hwKeyButton(
-                c,
-                tooltip: 'Lock Screen',
-                icon: Icons.lock_outline_rounded,
-                color: c.mint,
-                onTap: () async {
-                  await SmartModeController.recordToolUsage('Lock Screen');
-                  await NativeBridge.lockScreen();
-                  _refreshDashboard();
-                },
-              ),
-              const SizedBox(width: 8),
-              _hwKeyButton(
-                c,
-                tooltip: 'Volume Down',
-                icon: Icons.volume_down_rounded,
-                color: c.teal,
-                onTap: () async {
-                  await SmartModeController.recordToolUsage('Volume Down');
-                  await NativeBridge.volumeDown();
-                },
-              ),
-              const SizedBox(width: 8),
-              _hwKeyButton(
-                c,
-                tooltip: 'Volume Up',
-                icon: Icons.volume_up_rounded,
-                color: c.teal,
-                onTap: () async {
-                  await SmartModeController.recordToolUsage('Volume Up');
-                  await NativeBridge.volumeUp();
-                },
-              ),
-              const SizedBox(width: 8),
-              _hwKeyButton(
-                c,
-                tooltip: 'Screenshot',
-                icon: Icons.screenshot_rounded,
-                color: c.violet,
-                onTap: () async {
-                  await SmartModeController.recordToolUsage('Screenshot');
-                  await NativeBridge.takeScreenshot();
-                },
-              ),
-              const SizedBox(width: 8),
-              _hwKeyButton(
-                c,
-                tooltip: 'Power Menu',
-                icon: Icons.power_settings_new_rounded,
-                color: c.danger,
-                onTap: () async {
-                  await SmartModeController.recordToolUsage('Power Menu');
-                  await NativeBridge.showPowerMenu();
-                },
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _hwKeyButton(
-    ModeMintColors c, {
-    required String tooltip,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: c.surfaceElevated,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onTap,
-            child: Container(
-              height: 42,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: c.border),
-              ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFeatureGrid(ModeMintColors c, {required bool paymentPaused}) {
-    final activeModeName = _activeMode != null
-        ? SmartModeController.modes.firstWhere((m) => m.id == _activeMode).name
-        : '6 presets';
-
-    final tiles = [
-      FeatureGridTile(
-        icon: Icons.verified_user_rounded,
-        title: 'Payment Shield',
-        status: paymentPaused ? 'Pay Safe 5m' : (_paymentAutoHide ? 'Auto-Hide On' : 'Configure'),
-        accentColor: c.mint,
-        isHighlighted: paymentPaused || _paymentAutoHide,
-        onTap: () => _jumpToTab(1),
-      ),
-      FeatureGridTile(
-        icon: Icons.play_disabled_rounded,
-        title: 'Short-Video Guard',
-        status: _shortsMode == 'off'
-            ? 'Tap to set'
-            : (_shortsMode == 'block' ? 'Blocked' : '$_shortsToday watched'),
-        accentColor: c.violet,
-        isHighlighted: _shortsMode != 'off',
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const BlockerScreen()),
-        ).then((_) => _refreshDashboard()),
-      ),
-      FeatureGridTile(
-        icon: Icons.shield_rounded,
-        title: 'App Blocker',
-        status: _blockerEnabled ? '$_blockedAppsCount apps' : 'Scheduled',
-        accentColor: c.teal,
-        isHighlighted: _blockerEnabled,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const BlockerScreen()),
-        ).then((_) => _refreshDashboard()),
-      ),
-      FeatureGridTile(
-        icon: Icons.auto_awesome_rounded,
-        title: 'Smart Modes',
-        status: activeModeName,
-        accentColor: c.mint,
-        isHighlighted: _activeMode != null,
-        onTap: _showQuickModesSheet,
-      ),
-      FeatureGridTile(
-        icon: Icons.wallpaper_rounded,
-        title: 'Auto Wallpaper',
-        status: _wallpaperEnabled ? 'Active' : 'Gallery / Day',
-        accentColor: c.violet,
-        isHighlighted: _wallpaperEnabled,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const WallpaperScreen()),
-        ).then((_) => _refreshDashboard()),
-      ),
-      FeatureGridTile(
-        icon: Icons.timer_rounded,
-        title: 'Focus Tools',
-        status: _focusMinutesToday > 0 ? '${_focusMinutesToday}m today' : 'Pomodoro',
-        accentColor: c.teal,
-        isHighlighted: _focusMinutesToday > 0,
-        onTap: () => _jumpToTab(2),
-      ),
+  Widget _buildHardwareKeybar(KnurloColors c) {
+    final keys = [
+      ('Lock Screen', 'LOCK', Icons.lock_outline_rounded, () async {
+        await SmartModeController.recordToolUsage('Lock Screen');
+        await NativeBridge.lockScreen();
+        _refreshDashboard();
+      }),
+      ('Volume Down', 'VOL -', Icons.volume_down_rounded, () async {
+        await SmartModeController.recordToolUsage('Volume Down');
+        await NativeBridge.volumeDown();
+      }),
+      ('Volume Up', 'VOL +', Icons.volume_up_rounded, () async {
+        await SmartModeController.recordToolUsage('Volume Up');
+        await NativeBridge.volumeUp();
+      }),
+      ('Screenshot', 'SHOT', Icons.screenshot_rounded, () async {
+        await SmartModeController.recordToolUsage('Screenshot');
+        await NativeBridge.takeScreenshot();
+      }),
+      ('Power Menu', 'PWR', Icons.power_settings_new_rounded, () async {
+        await SmartModeController.recordToolUsage('Power Menu');
+        await NativeBridge.showPowerMenu();
+      }),
     ];
 
-    return GridView.count(
-      crossAxisCount: 3,
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 0.94,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: tiles,
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: keys.asMap().entries.map((entry) {
+          final i = entry.key;
+          final k = entry.value;
+          return Expanded(
+            child: Tooltip(
+              message: k.$1,
+              child: InkWell(
+                onTap: k.$4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  decoration: BoxDecoration(
+                    border: i < keys.length - 1
+                        ? Border(right: BorderSide(color: c.border, width: 1))
+                        : null,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(k.$3, size: 19, color: i == 4 ? c.crimson : c.textPrimary),
+                      const SizedBox(height: 4),
+                      Text(
+                        k.$2,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 
-  Widget _buildQuickActionsGrid(ModeMintColors c) {
+  Widget _buildQuickActionsGrid(KnurloColors c) {
     final definitions = <String, (IconData, String, Color, bool, VoidCallback)>{
       'lock': (
         Icons.lock_outline_rounded,
         'Lock',
-        c.mint,
+        c.signal,
         false,
         () async {
           await SmartModeController.recordToolUsage('Lock Screen');
@@ -1370,7 +972,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'screenshot': (
         Icons.screenshot_rounded,
         'Screenshot',
-        c.teal,
+        c.cobalt,
         false,
         () async {
           await SmartModeController.recordToolUsage('Screenshot');
@@ -1381,7 +983,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'torch': (
         _isTorchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
         'Flashlight',
-        c.warning,
+        c.ochre,
         _isTorchOn,
         () async {
           await SmartModeController.recordToolUsage('Flashlight');
@@ -1393,7 +995,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'volume': (
         Icons.volume_up_rounded,
         'Volume',
-        c.teal,
+        c.signal,
         false,
         () async {
           await SmartModeController.recordToolUsage('Volume Panel');
@@ -1404,7 +1006,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'power': (
         Icons.power_settings_new_rounded,
         'Power Menu',
-        c.danger,
+        c.crimson,
         false,
         () async {
           await SmartModeController.recordToolUsage('Power Menu');
@@ -1415,7 +1017,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'awake': (
         _isAwake ? Icons.lightbulb_rounded : Icons.lightbulb_outline_rounded,
         'Keep Awake',
-        c.mint,
+        c.sage,
         _isAwake,
         () async {
           await SmartModeController.recordToolUsage('Keep Awake');
@@ -1430,9 +1032,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final visible = _favoriteActions.where((id) => definitions.containsKey(id)).toList();
     if (visible.isEmpty) {
       return EmptyState(
-        icon: Icons.grid_view_rounded,
+        icon: Icons.apps_outlined,
         title: 'No Quick Actions Selected',
-        message: 'Tap Customize to add your favorite device controls here.',
+        message: 'Tap Customize to pin shortcuts here.',
         actionLabel: 'Customize',
         onAction: _customizeQuickActions,
       );
@@ -1444,9 +1046,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       itemCount: visible.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.08,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 1.32,
       ),
       itemBuilder: (_, idx) {
         final item = definitions[visible[idx]]!;
@@ -1458,6 +1060,123 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onTap: item.$5,
         );
       },
+    );
+  }
+
+  Widget _buildStudioDirectory(KnurloColors c, {required bool paymentPaused}) {
+    return Column(
+      children: [
+        StudioLedgerRow(
+          icon: Icons.verified_user_outlined,
+          title: 'Payment Shield',
+          subtitle: 'Auto-detaches overlays during UPI & bank sessions',
+          statusText: paymentPaused ? 'PAUSED 5M' : (_paymentAutoHide ? 'ARMED' : 'MANUAL'),
+          statusColor: c.cobalt,
+          onTap: () => _jumpToTab(1),
+        ),
+        Divider(height: 1, color: c.border),
+        StudioLedgerRow(
+          icon: Icons.play_disabled_outlined,
+          title: 'Short-Video Guard',
+          subtitle: 'Blocks Shorts/Reels without locking study videos',
+          statusText: _shortsMode == 'off'
+              ? 'OFF'
+              : (_shortsMode == 'block' ? 'BLOCKED' : '$_shortsToday TODAY'),
+          statusColor: c.plum,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const BlockerScreen()),
+          ).then((_) => _refreshDashboard()),
+        ),
+        Divider(height: 1, color: c.border),
+        StudioLedgerRow(
+          icon: Icons.shield_outlined,
+          title: 'App & Website Blocker',
+          subtitle: '$_activeSchedulesCount schedule${_activeSchedulesCount == 1 ? "" : "s"} • $_blockedWebsitesCount domain${_blockedWebsitesCount == 1 ? "" : "s"} blocked',
+          statusText: _blockerEnabled ? '$_blockedAppsCount APPS' : 'STANDBY',
+          statusColor: c.signal,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const BlockerScreen()),
+          ).then((_) => _refreshDashboard()),
+        ),
+        Divider(height: 1, color: c.border),
+        StudioLedgerRow(
+          icon: Icons.wallpaper_outlined,
+          title: 'Auto Wallpaper',
+          subtitle: 'Gallery shuffle, local folders & weekday schedule',
+          statusText: _wallpaperEnabled ? 'ACTIVE' : 'PAUSED',
+          statusColor: c.plum,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const WallpaperScreen()),
+          ).then((_) => _refreshDashboard()),
+        ),
+        Divider(height: 1, color: c.border),
+        StudioLedgerRow(
+          icon: Icons.timer_outlined,
+          title: 'Focus Tools',
+          subtitle: '$_focusSessionsToday session${_focusSessionsToday == 1 ? "" : "s"} logged today',
+          statusText: _focusMinutesToday > 0 ? '${_focusMinutesToday}M' : 'READY',
+          statusColor: c.sage,
+          onTap: () => _jumpToTab(2),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDailyActivityNote(KnurloColors c) {
+    final hasUsage = _permissions['usageStats'] ?? false;
+    final usageSummary = hasUsage
+        ? 'Screen time today: ${_formatDuration(_screenTimeMinutesToday)} across $_unlocksToday unlocks.'
+        : 'Enable Usage Access in Permission Centre to view daily screen time here.';
+
+    return StudioSheet(
+      backgroundColor: c.secondaryBackground,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.article_outlined, size: 16, color: c.textSecondary),
+              const SizedBox(width: 8),
+              Text("TODAY'S STUDIO NOTE", style: AppTheme.studioLabel(context, size: 10)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            usageSummary,
+            style: TextStyle(fontSize: 12.5, color: c.textPrimary, height: 1.4),
+          ),
+          if (_recentTools.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _recentTools.map((tool) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Text(
+                    tool,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1481,19 +1200,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       isScrollControlled: true,
       backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Customize & Reorder Quick Actions',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: c.textPrimary)),
+                Text('Customize Quick Actions', style: AppTheme.editorialDisplay(context, size: 19)),
                 const SizedBox(height: 4),
-                Text('Toggle shortcuts and adjust their grid order.',
+                Text('Select pinned shortcuts and adjust key order.',
                     style: TextStyle(fontSize: 12, color: c.textSecondary)),
                 const SizedBox(height: 10),
                 ...orderedAll.asMap().entries.map((entry) {
@@ -1526,7 +1244,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         tooltip: 'Move up',
                         visualDensity: VisualDensity.compact,
                         icon: Icon(Icons.keyboard_arrow_up_rounded,
-                            color: idx > 0 ? c.teal : c.textMuted.withValues(alpha: 0.3)),
+                            color: idx > 0 ? c.signal : c.textMuted.withValues(alpha: 0.3)),
                         onPressed: idx > 0
                             ? () => setModal(() {
                                   final item = orderedAll.removeAt(idx);
@@ -1538,7 +1256,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         tooltip: 'Move down',
                         visualDensity: VisualDensity.compact,
                         icon: Icon(Icons.keyboard_arrow_down_rounded,
-                            color: idx < orderedAll.length - 1 ? c.teal : c.textMuted.withValues(alpha: 0.3)),
+                            color: idx < orderedAll.length - 1 ? c.signal : c.textMuted.withValues(alpha: 0.3)),
                         onPressed: idx < orderedAll.length - 1
                             ? () => setModal(() {
                                   final item = orderedAll.removeAt(idx);
@@ -1553,7 +1271,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: c.mint, foregroundColor: const Color(0xFF041C16)),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.signal,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
                     onPressed: () async {
                       final ordered = orderedAll.where(selected.contains).toList();
                       await SmartModeController.saveFavoriteActions(ordered);
@@ -1567,38 +1289,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _overviewMiniCard({
-    required ModeMintColors c,
-    required IconData icon,
-    required Color color,
-    required String value,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    return DashboardCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: c.textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontSize: 11.5, color: c.textSecondary), overflow: TextOverflow.ellipsis),
-        ],
       ),
     );
   }

@@ -437,31 +437,37 @@ class ButtonAccessibilityService : AccessibilityService() {
         }
 
         val text = collected.toString()
-        val mentionsAzovyn = text.contains("azovyn") || text.contains("buttonassistant")
+        val mentionsAzovyn =
+            text.contains("knurlo") || text.contains("azovyn") || text.contains("buttonassistant")
         val isActivatingAdmin =
             text.contains("activate this device admin") || text.contains("activate device admin app")
 
-        // 1. System / OEM uninstall dialog for Azovyn
+        // 1. System / OEM uninstall dialog for Knurlo
         val isInstallerPkg = pkg.contains("packageinstaller") || pkg == "com.oplus.appdetail"
         val isInstallerForAzovyn = isInstallerPkg && mentionsAzovyn
         val isSettingsUninstallDialog = mentionsAzovyn && (
             text.contains("do you want to uninstall") ||
                 text.contains("uninstall this app") ||
+                text.contains("uninstall knurlo") ||
                 text.contains("uninstall azovyn") ||
                 text.contains("uninstall updates")
             )
 
-        // 2. Azovyn App Info page (only the detail screen, never the All Apps list)
+        // 2. Knurlo App Info page (only the detail screen, never the All Apps list)
         val hasAppInfoActions =
             (text.contains("force stop") || text.contains("clear storage") || text.contains("clear data") || text.contains("uninstall")) &&
                 (text.contains("notifications") || text.contains("permissions") || text.contains("storage") || text.contains("force stop") || text.contains("open by default"))
         val isAzovynAppInfo = mentionsAzovyn && hasAppInfoActions
 
-        // 3. Azovyn Accessibility Service toggle / confirmation page (all OEMs)
+        // 3. Knurlo Accessibility Service toggle / confirmation page (all OEMs)
         val isAzovynA11yDetail = !isActivatingAdmin && (
             text.contains("virtual lock/power/screenshot") ||
                 (mentionsAzovyn && (
-                    text.contains("use azovyn") ||
+                    text.contains("use knurlo") ||
+                        text.contains("knurlo shortcut") ||
+                        text.contains("turn off knurlo") ||
+                        text.contains("stop knurlo") ||
+                        text.contains("use azovyn") ||
                         text.contains("azovyn shortcut") ||
                         text.contains("use service") ||
                         text.contains("turn off azovyn") ||
@@ -469,14 +475,14 @@ class ButtonAccessibilityService : AccessibilityService() {
                     ))
             )
 
-        // 4. Azovyn Device Admin deactivation detail / confirm page (allow activation)
+        // 4. Knurlo Device Admin deactivation detail / confirm page (allow activation)
         val isAzovynAdminDeactivate = mentionsAzovyn && !isActivatingAdmin && (
             text.contains("deactivate this device admin") ||
                 text.contains("deactivate device admin") ||
                 text.contains("deactivate & uninstall") ||
                 text.contains("deactivate and uninstall") ||
                 text.contains("remove active admin") ||
-                (text.contains("deactivate") && text.contains("prevents azovyn"))
+                (text.contains("deactivate") && (text.contains("prevents knurlo") || text.contains("prevents azovyn")))
             )
 
         // 5. System Date & Time manipulation page (require 2 page-specific signals)
@@ -543,7 +549,7 @@ class ButtonAccessibilityService : AccessibilityService() {
             launchBlockedScreen(
                 badge = "WEBSITE BLOCKER",
                 title = "$matchedRule Blocked",
-                subtitle = "Only $matchedRule is restricted by Azovyn.\nYour browser and all other websites remain open.",
+                subtitle = "Only $matchedRule is restricted by Knurlo.\nYour browser and all other websites remain open.",
                 isShorts = false,
                 browserPackage = browserPkg
             )

@@ -12,8 +12,8 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:text="Azovyn"
-        android:textColor="#45E6B0"
+        android:text="Knurlo"
+        android:textColor="#F06438"
         android:textSize="13sp"
         android:textStyle="bold" />
 

@@ -238,18 +238,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
         children: [
           _buildHeroHalo(
             c,
-            glowColor: c.mint,
-            child: const ModeMintLogo(size: 86),
+            glowColor: c.signal,
+            child: const KnurloLogo(size: 82),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          Text('POCKET UTILITY STUDIO',
+              style: AppTheme.studioLabel(context, size: 10.5, color: c.signal)),
+          const SizedBox(height: 4),
           Text(
             'Setup Suite',
-            style: TextStyle(
-              color: c.textPrimary,
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-            ),
+            style: AppTheme.editorialDisplay(context, size: 28, color: c.ink),
           ),
           const SizedBox(height: 8),
           Text(
@@ -269,35 +267,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
                 ? 'Active for hardware actions & shields'
                 : 'Required for lock, screenshot, shorts & payment shield',
             granted: a11yGranted,
-            accentColor: c.teal,
+            accentColor: c.signal,
             onTap: _handleAccessibilityTap,
           ),
           const SizedBox(height: 12),
           _SetupPermissionPill(
-            icon: Icons.layers_rounded,
+            icon: Icons.layers_outlined,
             title: 'Display Over Apps (Overlays)',
             subtitle: overlayGranted
                 ? 'Active for floating assistant pill'
                 : 'Optional: lets the floating pill stay visible across apps',
             granted: overlayGranted,
-            accentColor: c.violet,
+            accentColor: c.cobalt,
             onTap: () => NativeBridge.openOverlaySettings(),
           ),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: c.border),
+              color: c.well,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: c.rule),
             ),
             child: Row(
               children: [
-                Icon(Icons.verified_user_outlined, size: 18, color: c.mint),
+                Icon(Icons.verified_user_outlined, size: 18, color: c.sage),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'All controls run 100% on-device. You can adjust permissions anytime in Permission Centre.',
+                    'All controls run 100% on-device. Adjust permissions anytime in Permission Centre.',
                     style: TextStyle(color: c.textSecondary, fontSize: 12, height: 1.35),
                   ),
                 ),
@@ -311,33 +309,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
 
   Widget _buildControlsAndPaymentSlide(ModeMintColors c) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Column(
         children: [
-          _buildHeroHalo(
-            c,
-            glowColor: c.mint,
-            child: Container(
-              width: 86,
-              height: 86,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: c.surfaceElevated,
-                border: Border.all(color: c.mint.withValues(alpha: 0.45), width: 1.5),
-              ),
-              child: Icon(Icons.security_rounded, size: 42, color: c.mint),
+          Container(
+            width: 82,
+            height: 82,
+            decoration: BoxDecoration(
+              color: c.well,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: c.cobalt.withValues(alpha: 0.45), width: 1.5),
             ),
+            child: Icon(Icons.verified_user_outlined, size: 38, color: c.cobalt),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          Text('CONTROL & PRIVACY',
+              style: AppTheme.studioLabel(context, size: 10.5, color: c.cobalt)),
+          const SizedBox(height: 4),
           Text(
             'Payment Shield & Controls',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: c.textPrimary,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-            ),
+            style: AppTheme.editorialDisplay(context, size: 25, color: c.ink),
           ),
           const SizedBox(height: 8),
           Text(
@@ -347,22 +339,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
           ),
           const SizedBox(height: 22),
           _OnboardingFeatureItem(
-            icon: Icons.touch_app_rounded,
-            color: c.teal,
+            icon: Icons.touch_app_outlined,
+            color: c.signal,
             title: 'Floating Pill & Edge Gestures',
             subtitle: 'Place the pill along left/right edges or beside your navigation bar. Customize tap, double tap, and swipe actions.',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _OnboardingFeatureItem(
             icon: Icons.account_balance_wallet_outlined,
-            color: c.mint,
+            color: c.cobalt,
             title: 'Payment Shield (PhonePe, Paytm, GPay)',
             subtitle: 'Automatically hides overlays and pauses blockers the moment you open a UPI or banking app.',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _OnboardingFeatureItem(
-            icon: Icons.auto_awesome_rounded,
-            color: c.violet,
+            icon: Icons.tune_rounded,
+            color: c.sage,
             title: 'Smart Modes',
             subtitle: 'Switch between Study, Work, Sleep, Travel, Payment, and Custom presets tailored to real device controls.',
           ),
@@ -373,33 +365,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
 
   Widget _buildBlockerAndWallpaperSlide(ModeMintColors c) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Column(
         children: [
-          _buildHeroHalo(
-            c,
-            glowColor: c.violet,
-            child: Container(
-              width: 86,
-              height: 86,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: c.surfaceElevated,
-                border: Border.all(color: c.violet.withValues(alpha: 0.45), width: 1.5),
-              ),
-              child: Icon(Icons.timelapse_rounded, size: 42, color: c.violet),
+          Container(
+            width: 82,
+            height: 82,
+            decoration: BoxDecoration(
+              color: c.well,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: c.sage.withValues(alpha: 0.45), width: 1.5),
             ),
+            child: Icon(Icons.timelapse_rounded, size: 38, color: c.sage),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          Text('FOCUS & TOOLS',
+              style: AppTheme.studioLabel(context, size: 10.5, color: c.sage)),
+          const SizedBox(height: 4),
           Text(
             'Focus, Blocker & Wallpaper',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: c.textPrimary,
-              fontSize: 24,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-            ),
+            style: AppTheme.editorialDisplay(context, size: 25, color: c.ink),
           ),
           const SizedBox(height: 8),
           Text(
@@ -410,21 +396,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> with WidgetsBinding
           const SizedBox(height: 22),
           _OnboardingFeatureItem(
             icon: Icons.play_disabled_rounded,
-            color: c.violet,
+            color: c.plum,
             title: 'Short-Video Guard (All Apps)',
             subtitle: 'Block YouTube Shorts, Instagram Reels, FB Reels, Spotlight, or set a daily clip limit while keeping study videos accessible.',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _OnboardingFeatureItem(
             icon: Icons.schedule_rounded,
-            color: c.teal,
+            color: c.sage,
             title: 'Scheduled App Blocker & Focus Timer',
             subtitle: 'Schedule app blocks by weekday & time window, run Pomodoro focus sessions, and track 7-day screen time.',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           _OnboardingFeatureItem(
-            icon: Icons.wallpaper_rounded,
-            color: c.mint,
+            icon: Icons.wallpaper_outlined,
+            color: c.ochre,
             title: 'Auto Wallpaper Engine',
             subtitle: 'Shuffle curated gallery images, whole folders, or schedule day-by-day wallpapers for Home & Lock screens.',
           ),
@@ -454,32 +440,33 @@ class _SetupPermissionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
-    final statusColor = granted ? c.mint : accentColor;
+    final statusColor = granted ? c.sage : accentColor;
     return Material(
       color: c.surface,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: granted ? c.mint.withValues(alpha: 0.45) : c.border,
+              color: granted ? c.sage.withValues(alpha: 0.5) : c.rule,
               width: granted ? 1.3 : 1,
             ),
           ),
           child: Row(
             children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: statusColor.withValues(alpha: 0.35)),
                 ),
-                child: Icon(icon, color: statusColor, size: 22),
+                child: Icon(icon, color: statusColor, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -489,8 +476,8 @@ class _SetupPermissionPill extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        color: c.textPrimary,
-                        fontSize: 14.5,
+                        color: c.ink,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -508,19 +495,15 @@ class _SetupPermissionPill extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
                   border: Border.all(color: statusColor.withValues(alpha: 0.4)),
                 ),
                 child: Text(
-                  granted ? 'Active' : 'Enable',
-                  style: TextStyle(
-                    color: statusColor,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  granted ? 'ACTIVE' : 'ENABLE',
+                  style: AppTheme.studioLabel(context, size: 9.5, color: statusColor),
                 ),
               ),
             ],
@@ -551,20 +534,21 @@ class _OnboardingFeatureItem extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: c.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: c.border),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: c.rule),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(11),
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: color.withValues(alpha: 0.35)),
             ),
-            child: Icon(icon, color: color, size: 20),
+            child: Icon(icon, color: color, size: 19),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -574,8 +558,8 @@ class _OnboardingFeatureItem extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    color: c.textPrimary,
-                    fontSize: 14,
+                    color: c.ink,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -584,7 +568,7 @@ class _OnboardingFeatureItem extends StatelessWidget {
                   subtitle,
                   style: TextStyle(
                     color: c.textSecondary,
-                    fontSize: 12.2,
+                    fontSize: 12,
                     height: 1.38,
                   ),
                 ),

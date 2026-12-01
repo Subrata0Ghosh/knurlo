@@ -2,166 +2,236 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_branding.dart';
 
-/// Design tokens for the **Midnight Aurora — Premium Control Experience** palette.
+/// Semantic design tokens for the **Knurlo — Pocket Utility Studio** theme.
+///
+/// Daylight uses warm alabaster paper (#F4F0E7) paired with architectural ink
+/// (#161714) and functional hardware accents. Dark Bench uses matte anodized
+/// graphite (#121311) paired with warm bone typography (#F0ECE1) and tempered
+/// instrument colors — zero neon glows or pure black voids.
 @immutable
-class ModeMintColors extends ThemeExtension<ModeMintColors> {
+class KnurloColors extends ThemeExtension<KnurloColors> {
   final Color background;
   final Color secondaryBackground;
   final Color surface;
   final Color surfaceElevated;
-  final Color mint;
-  final Color teal; // Electric cyan (#35DDF5 dark / #0284C7 light)
-  final Color violet;
+  final Color signal; // Safety Orange — hardware actions, toggles, CTAs
+  final Color sage; // Botanical Sage — focus timer, wellbeing, calm
+  final Color cobalt; // Cobalt Blue — Payment Shield, privacy & trust
+  final Color ochre; // Warm Ochre — battery telemetry, cautions
+  final Color plum; // Muted Plum — display, wallpaper & shorts guard
+  final Color crimson; // Instrument Crimson — Strict Focus Lock & errors
   final Color textPrimary;
   final Color textSecondary;
   final Color textMuted;
   final Color border;
-  final Color warning;
-  final Color danger;
 
-  const ModeMintColors({
+  const KnurloColors({
     required this.background,
     required this.secondaryBackground,
     required this.surface,
     required this.surfaceElevated,
-    required this.mint,
-    required this.teal,
-    required this.violet,
+    required this.signal,
+    required this.sage,
+    required this.cobalt,
+    required this.ochre,
+    required this.plum,
+    required this.crimson,
     required this.textPrimary,
     required this.textSecondary,
     required this.textMuted,
     required this.border,
-    required this.warning,
-    required this.danger,
   });
 
-  /// Alias matching the prompt's Electric Cyan token name.
-  Color get cyan => teal;
+  // Semantic aliases so callers transitioning cleanly have zero ambiguity.
+  Color get mint => sage;
+  Color get teal => signal;
+  Color get violet => plum;
+  Color get cyan => cobalt;
+  Color get warning => ochre;
+  Color get danger => crimson;
+  Color get ink => textPrimary;
+  Color get rule => border;
+  Color get well => surfaceElevated;
 
-  /// Primary Dark Theme — Midnight Aurora
-  static const dark = ModeMintColors(
-    background: Color(0xFF080D1B),
-    secondaryBackground: Color(0xFF0D1628),
-    surface: Color(0xFF121F34),
-    surfaceElevated: Color(0xFF192941),
-    mint: Color(0xFF45E6B0),
-    teal: Color(0xFF35DDF5),
-    violet: Color(0xFFA78BFA),
-    textPrimary: Color(0xFFF5F7FF),
-    textSecondary: Color(0xFFA6B3C8),
-    textMuted: Color(0xFF6B7B96),
-    border: Color(0xFF233552),
-    warning: Color(0xFFFFCA72),
-    danger: Color(0xFFFF6B79),
+  /// Warm Daylight Studio — Paper, Charcoal Ink & Safety Orange
+  static const light = KnurloColors(
+    background: Color(0xFFF4F0E7),
+    secondaryBackground: Color(0xFFEAE4D7),
+    surface: Color(0xFFFCFBF7),
+    surfaceElevated: Color(0xFFE7E1D4),
+    signal: Color(0xFFD6491E),
+    sage: Color(0xFF34624E),
+    cobalt: Color(0xFF1F4B94),
+    ochre: Color(0xFFA56B0E),
+    plum: Color(0xFF743C57),
+    crimson: Color(0xFFB92D26),
+    textPrimary: Color(0xFF161714),
+    textSecondary: Color(0xFF56544C),
+    textMuted: Color(0xFF8A867B),
+    border: Color(0xFFD5CFC1),
   );
 
-  /// Intentional Light Theme — Crisp Aurora Daylight
-  static const light = ModeMintColors(
-    background: Color(0xFFF3F7FC),
-    secondaryBackground: Color(0xFFE9F1FA),
-    surface: Color(0xFFFFFFFF),
-    surfaceElevated: Color(0xFFE7F0FA),
-    mint: Color(0xFF0D9468),
-    teal: Color(0xFF0284C7),
-    violet: Color(0xFF7C3AED),
-    textPrimary: Color(0xFF0B1528),
-    textSecondary: Color(0xFF475A77),
-    textMuted: Color(0xFF7A8BA3),
-    border: Color(0xFFD7E2EF),
-    warning: Color(0xFFB45309),
-    danger: Color(0xFFDC2626),
+  /// Anodized Graphite Studio — Matte Dark Chassis & Warm Brass/Ink
+  static const dark = KnurloColors(
+    background: Color(0xFF121311),
+    secondaryBackground: Color(0xFF181A17),
+    surface: Color(0xFF1D1F1B),
+    surfaceElevated: Color(0xFF252822),
+    signal: Color(0xFFEC6A3C),
+    sage: Color(0xFF74AE94),
+    cobalt: Color(0xFF6C9CF2),
+    ochre: Color(0xFFE0AC46),
+    plum: Color(0xFFC781A2),
+    crimson: Color(0xFFEB5A51),
+    textPrimary: Color(0xFFF0ECE1),
+    textSecondary: Color(0xFFA6A194),
+    textMuted: Color(0xFF726F64),
+    border: Color(0xFF2E312B),
   );
 
   @override
-  ModeMintColors copyWith({
+  KnurloColors copyWith({
     Color? background,
     Color? secondaryBackground,
     Color? surface,
     Color? surfaceElevated,
-    Color? mint,
-    Color? teal,
-    Color? violet,
+    Color? signal,
+    Color? sage,
+    Color? cobalt,
+    Color? ochre,
+    Color? plum,
+    Color? crimson,
     Color? textPrimary,
     Color? textSecondary,
     Color? textMuted,
     Color? border,
-    Color? warning,
-    Color? danger,
   }) {
-    return ModeMintColors(
+    return KnurloColors(
       background: background ?? this.background,
       secondaryBackground: secondaryBackground ?? this.secondaryBackground,
       surface: surface ?? this.surface,
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
-      mint: mint ?? this.mint,
-      teal: teal ?? this.teal,
-      violet: violet ?? this.violet,
+      signal: signal ?? this.signal,
+      sage: sage ?? this.sage,
+      cobalt: cobalt ?? this.cobalt,
+      ochre: ochre ?? this.ochre,
+      plum: plum ?? this.plum,
+      crimson: crimson ?? this.crimson,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       textMuted: textMuted ?? this.textMuted,
       border: border ?? this.border,
-      warning: warning ?? this.warning,
-      danger: danger ?? this.danger,
     );
   }
 
   @override
-  ModeMintColors lerp(ThemeExtension<ModeMintColors>? other, double t) {
-    if (other is! ModeMintColors) return this;
-    return ModeMintColors(
+  KnurloColors lerp(ThemeExtension<KnurloColors>? other, double t) {
+    if (other is! KnurloColors) return this;
+    return KnurloColors(
       background: Color.lerp(background, other.background, t)!,
       secondaryBackground: Color.lerp(secondaryBackground, other.secondaryBackground, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
-      mint: Color.lerp(mint, other.mint, t)!,
-      teal: Color.lerp(teal, other.teal, t)!,
-      violet: Color.lerp(violet, other.violet, t)!,
+      signal: Color.lerp(signal, other.signal, t)!,
+      sage: Color.lerp(sage, other.sage, t)!,
+      cobalt: Color.lerp(cobalt, other.cobalt, t)!,
+      ochre: Color.lerp(ochre, other.ochre, t)!,
+      plum: Color.lerp(plum, other.plum, t)!,
+      crimson: Color.lerp(crimson, other.crimson, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
       border: Color.lerp(border, other.border, t)!,
-      warning: Color.lerp(warning, other.warning, t)!,
-      danger: Color.lerp(danger, other.danger, t)!,
     );
   }
 }
+
+typedef ModeMintColors = KnurloColors;
 
 class AppTheme {
   static const String appName = AppBranding.appName;
   static const String tagline = AppBranding.tagline;
 
-  static const double radiusCard = 18;
-  static const double radiusControl = 14;
+  static const double radiusCard = 10;
+  static const double radiusControl = 8;
+  static const double radiusKey = 6;
 
-  static const Color background = Color(0xFF080D1B);
-  static const Color secondaryBackground = Color(0xFF0D1628);
-  static const Color cardColor = Color(0xFF121F34);
-  static const Color surfaceElevated = Color(0xFF192941);
-  static const Color electricCyan = Color(0xFF35DDF5);
-  static const Color auroraMint = Color(0xFF45E6B0);
-  static const Color violetAccent = Color(0xFFA78BFA);
+  static const Color background = Color(0xFF121311);
+  static const Color secondaryBackground = Color(0xFF181A17);
+  static const Color cardColor = Color(0xFF1D1F1B);
+  static const Color surfaceElevated = Color(0xFF252822);
+  static const Color signalOrange = Color(0xFFD6491E);
+  static const Color sageGreen = Color(0xFF34624E);
+  static const Color cobaltInk = Color(0xFF1F4B94);
 
-  static ModeMintColors of(BuildContext context) {
-    return Theme.of(context).extension<ModeMintColors>() ??
-        (Theme.of(context).brightness == Brightness.dark
-            ? ModeMintColors.dark
-            : ModeMintColors.light);
+  // Typography helpers for crisp Editorial + Instrument Studio hierarchy
+  static TextStyle editorialDisplay(
+    BuildContext context, {
+    double size = 26,
+    FontWeight weight = FontWeight.w700,
+    Color? color,
+  }) {
+    final c = of(context);
+    return TextStyle(
+      fontFamily: 'serif',
+      fontSize: size,
+      fontWeight: weight,
+      letterSpacing: -0.5,
+      height: 1.12,
+      color: color ?? c.textPrimary,
+    );
   }
 
-  static ThemeData get darkTheme => _buildTheme(Brightness.dark, ModeMintColors.dark);
-  static ThemeData get lightTheme => _buildTheme(Brightness.light, ModeMintColors.light);
+  static TextStyle monoReadout(
+    BuildContext context, {
+    double size = 20,
+    FontWeight weight = FontWeight.w700,
+    Color? color,
+  }) {
+    final c = of(context);
+    return TextStyle(
+      fontFamily: 'monospace',
+      fontSize: size,
+      fontWeight: weight,
+      letterSpacing: -0.6,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: color ?? c.textPrimary,
+    );
+  }
 
-  static ThemeData _buildTheme(Brightness brightness, ModeMintColors c) {
+  static TextStyle studioLabel(
+    BuildContext context, {
+    double size = 10.5,
+    Color? color,
+  }) {
+    final c = of(context);
+    return TextStyle(
+      fontSize: size,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1.25,
+      color: color ?? c.textSecondary,
+    );
+  }
+
+  static KnurloColors of(BuildContext context) {
+    return Theme.of(context).extension<KnurloColors>() ??
+        (Theme.of(context).brightness == Brightness.dark ? KnurloColors.dark : KnurloColors.light);
+  }
+
+  static ThemeData get lightTheme => _buildTheme(Brightness.light, KnurloColors.light);
+  static ThemeData get darkTheme => _buildTheme(Brightness.dark, KnurloColors.dark);
+
+  static ThemeData _buildTheme(Brightness brightness, KnurloColors c) {
     final isDark = brightness == Brightness.dark;
     final colorScheme = ColorScheme(
       brightness: brightness,
-      primary: c.mint,
-      onPrimary: isDark ? const Color(0xFF041C16) : Colors.white,
-      secondary: c.teal,
-      onSecondary: isDark ? const Color(0xFF041821) : Colors.white,
-      tertiary: c.violet,
-      onTertiary: isDark ? const Color(0xFF160E2E) : Colors.white,
-      error: c.danger,
+      primary: c.signal,
+      onPrimary: Colors.white,
+      secondary: c.sage,
+      onSecondary: isDark ? const Color(0xFF0E1813) : Colors.white,
+      tertiary: c.cobalt,
+      onTertiary: Colors.white,
+      error: c.crimson,
       onError: Colors.white,
       surface: c.surface,
       onSurface: c.textPrimary,
@@ -177,85 +247,67 @@ class AppTheme {
       scaffoldBackgroundColor: c.background,
       extensions: [c],
       appBarTheme: AppBarTheme(
-        backgroundColor: Colors.transparent,
+        backgroundColor: c.background,
         surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
         elevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
           color: c.textPrimary,
-          fontSize: 20,
+          fontSize: 18,
           fontWeight: FontWeight.w800,
-          letterSpacing: -0.4,
+          letterSpacing: -0.3,
         ),
         iconTheme: IconThemeData(color: c.textPrimary),
       ),
       cardTheme: CardThemeData(
         color: c.surface,
-        elevation: isDark ? 0 : 0.8,
-        shadowColor: isDark ? Colors.transparent : const Color(0x140B1528),
+        elevation: 0,
+        margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(radiusCard),
           side: BorderSide(color: c.border, width: 1),
         ),
       ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: c.secondaryBackground,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        height: 68,
-        indicatorColor: c.teal.withValues(alpha: isDark ? 0.18 : 0.14),
-        iconTheme: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return IconThemeData(color: c.teal, size: 22);
-          }
-          return IconThemeData(color: c.textSecondary, size: 22);
-        }),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return TextStyle(color: c.teal, fontSize: 11.5, fontWeight: FontWeight.w700);
-          }
-          return TextStyle(color: c.textSecondary, fontSize: 11.5, fontWeight: FontWeight.w500);
-        }),
-      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) {
-            return isDark ? const Color(0xFF041C16) : Colors.white;
-          }
-          return c.textSecondary;
+          if (states.contains(WidgetState.selected)) return Colors.white;
+          return isDark ? c.textSecondary : c.surface;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return c.mint;
+          if (states.contains(WidgetState.selected)) return c.signal;
           return c.surfaceElevated;
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return c.mint;
+          if (states.contains(WidgetState.selected)) return Colors.transparent;
           return c.border;
         }),
       ),
       sliderTheme: SliderThemeData(
-        activeTrackColor: c.teal,
+        activeTrackColor: c.signal,
         inactiveTrackColor: c.surfaceElevated,
-        thumbColor: c.mint,
-        overlayColor: c.teal.withValues(alpha: 0.16),
+        thumbColor: c.textPrimary,
+        overlayColor: c.signal.withValues(alpha: 0.14),
+        trackHeight: 4,
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: c.surfaceElevated,
-        selectedColor: c.teal.withValues(alpha: 0.18),
-        labelStyle: TextStyle(color: c.textPrimary, fontSize: 12),
+        backgroundColor: c.surface,
+        selectedColor: c.signal.withValues(alpha: isDark ? 0.22 : 0.12),
+        labelStyle: TextStyle(color: c.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
         side: BorderSide(color: c.border),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusKey)),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
+          shape: WidgetStateProperty.all(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusControl)),
+          ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return c.teal.withValues(alpha: 0.16);
-            }
-            return c.surfaceElevated;
+            if (states.contains(WidgetState.selected)) return c.textPrimary;
+            return c.surface;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) return c.teal;
+            if (states.contains(WidgetState.selected)) return c.surface;
             return c.textSecondary;
           }),
           side: WidgetStateProperty.all(BorderSide(color: c.border)),
@@ -266,21 +318,22 @@ class AppTheme {
   }
 }
 
-/// Manages persisted Dark / Light / System theme mode across the app.
+/// Manages persisted Light / Dark / System studio mode across the app.
+/// Defaults cleanly to warm Daylight Studio (Light) or Dark Bench as saved.
 class ThemeController extends ChangeNotifier {
   static const String _prefKey = 'modemint_theme_mode';
-  ThemeMode _mode = ThemeMode.dark;
+  ThemeMode _mode = ThemeMode.light;
 
   ThemeMode get mode => _mode;
 
   Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getString(_prefKey) ?? 'dark';
+      final saved = prefs.getString(_prefKey) ?? 'light';
       _mode = switch (saved) {
-        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
         'system' => ThemeMode.system,
-        _ => ThemeMode.dark,
+        _ => ThemeMode.light,
       };
       notifyListeners();
     } catch (_) {}

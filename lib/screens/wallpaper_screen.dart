@@ -378,13 +378,21 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: c.surfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: c.border),
+                color: c.well,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: c.rule),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.folder_rounded, color: c.warning, size: 28),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: c.plum.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: c.plum.withValues(alpha: 0.35)),
+                    ),
+                    child: Icon(Icons.folder_outlined, color: c.plum, size: 22),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -392,7 +400,7 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                       children: [
                         Text(
                           _folderUri.isEmpty ? 'No folder selected' : _folderName,
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.ink),
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
@@ -406,9 +414,12 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                   ),
                   FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: c.warning,
-                      foregroundColor: Colors.black,
+                      backgroundColor: c.plum,
+                      foregroundColor: Theme.of(context).brightness == Brightness.light
+                          ? Colors.white
+                          : const Color(0xFF1A1228),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () async {
                       final res = await NativeBridge.pickWallpaperFolder();
@@ -427,29 +438,45 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
             ),
           ],
           const SizedBox(height: 18),
-          Text('Change Interval', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+          Text('CHANGE INTERVAL', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
           const SizedBox(height: 8),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 7,
+            runSpacing: 7,
             children: _intervals.map((item) {
               final mins = item.$1;
               final label = item.$2;
               final selected = _intervalMinutes == mins;
-              return ChoiceChip(
-                label: Text(label),
-                selected: selected,
-                onSelected: (_) async {
+              return GestureDetector(
+                onTap: () async {
                   setState(() => _intervalMinutes = mins);
                   await _saveConfig();
                 },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: selected ? c.plum.withValues(alpha: 0.14) : c.well,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: selected ? c.plum : c.rule),
+                  ),
+                  child: Text(
+                    label,
+                    style: AppTheme.monoReadout(
+                      context,
+                      size: 12,
+                      weight: FontWeight.w700,
+                      color: selected ? c.plum : c.ink,
+                    ),
+                  ),
+                ),
               );
             }).toList(),
           ),
           const SizedBox(height: 12),
+          Divider(height: 1, color: c.rule),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text('Shuffle Random Order', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.textPrimary)),
+            title: Text('Shuffle Random Order', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.ink)),
             subtitle: Text('Turn off to cycle through images in order', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
             value: _shuffleRandom,
             onChanged: (v) async {
@@ -465,14 +492,17 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
   Widget _buildDayWiseCard(ModeMintColors c) {
     final todayIso = DateTime.now().weekday.toString();
 
-    return DashboardCard(
+    return StudioSheet(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Day-Wise Wallpapers (Mon – Sun)',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary)),
+          Text('DAY-WISE LEDGER · MON–SUN',
+              style: AppTheme.studioLabel(context, size: 10, color: c.plum)),
           const SizedBox(height: 4),
-          Text('Set a dedicated wallpaper for each day of the week.',
+          Text('Day-Wise Wallpapers (Mon – Sun)',
+              style: AppTheme.editorialDisplay(context, size: 17.5)),
+          const SizedBox(height: 2),
+          Text('Assign a dedicated backdrop for each day of the week.',
               style: TextStyle(fontSize: 12, color: c.textSecondary)),
           const SizedBox(height: 14),
           ..._weekDays.map((entry) {
@@ -483,24 +513,28 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
             final isToday = dayKey == todayIso;
 
             return Container(
-              margin: const EdgeInsets.only(bottom: 10),
+              margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: isToday ? c.mint.withValues(alpha: 0.1) : c.surfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: isToday ? c.mint.withValues(alpha: 0.5) : c.border),
+                color: isToday ? c.plum.withValues(alpha: 0.08) : c.well,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: isToday ? c.plum.withValues(alpha: 0.5) : c.rule),
               ),
               child: Row(
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(6),
                     child: Container(
-                      width: 40,
-                      height: 50,
-                      color: c.surface,
+                      width: 38,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        border: Border.all(color: c.rule),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
                       child: bytes != null
                           ? Image.memory(bytes, fit: BoxFit.cover)
-                          : Icon(Icons.image_outlined, size: 18, color: c.textMuted),
+                          : Icon(Icons.image_outlined, size: 17, color: c.textMuted),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -510,23 +544,28 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                       children: [
                         Row(
                           children: [
-                            Text(dayName, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                            Text(dayName, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink)),
                             if (isToday) ...[
                               const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: c.mint.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(6),
+                                  color: c.plum.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(5),
+                                  border: Border.all(color: c.plum.withValues(alpha: 0.4)),
                                 ),
-                                child: Text('TODAY', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: c.mint)),
+                                child: Text(
+                                  'TODAY',
+                                  style: AppTheme.studioLabel(context, size: 9, color: c.plum),
+                                ),
                               ),
                             ],
                           ],
                         ),
+                        const SizedBox(height: 2),
                         Text(
                           uri.isEmpty ? 'Not assigned' : 'Wallpaper ready',
-                          style: TextStyle(fontSize: 11.5, color: uri.isEmpty ? c.textMuted : c.mint),
+                          style: TextStyle(fontSize: 11.5, color: uri.isEmpty ? c.textMuted : c.plum),
                         ),
                       ],
                     ),
@@ -539,10 +578,11 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                         setState(() => _dayUris = updated);
                       },
                     ),
-                  FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.surface,
-                      foregroundColor: c.mint,
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: c.plum,
+                      side: BorderSide(color: c.plum.withValues(alpha: 0.6)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     onPressed: () async {
@@ -572,22 +612,22 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
 
   Widget _buildWallpaperPreviewPlaceholderStrip(ModeMintColors c) {
     final samples = [
-      ('Gallery\nShuffle', Icons.photo_library_rounded, [c.teal.withValues(alpha: 0.32), c.mint.withValues(alpha: 0.16)]),
-      ('Folder\nRotation', Icons.folder_rounded, [c.violet.withValues(alpha: 0.30), c.teal.withValues(alpha: 0.16)]),
-      ('Day-Wise\nMon–Sun', Icons.calendar_today_rounded, [c.mint.withValues(alpha: 0.28), c.violet.withValues(alpha: 0.18)]),
+      ('Gallery\nShuffle', Icons.photo_library_outlined, c.cobalt),
+      ('Folder\nRotation', Icons.folder_outlined, c.plum),
+      ('Day-Wise\nMon–Sun', Icons.calendar_today_outlined, c.sage),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          height: 112,
+          height: 102,
           child: Row(
             children: samples.map((s) {
               return Expanded(
                 child: Padding(
-                  padding: EdgeInsets.only(right: s == samples.last ? 0 : 10),
+                  padding: EdgeInsets.only(right: s == samples.last ? 0 : 8),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(10),
                     onTap: () async {
                       final res = await NativeBridge.pickWallpaperImages();
                       if (res != null) {
@@ -598,24 +638,20 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: s.$3,
-                        ),
-                        border: Border.all(color: c.border),
+                        borderRadius: BorderRadius.circular(10),
+                        color: c.well,
+                        border: Border.all(color: c.rule),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(s.$2, color: c.textPrimary, size: 22),
+                          Icon(s.$2, color: s.$3, size: 21),
                           const SizedBox(height: 8),
                           Text(
                             s.$1,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: c.textPrimary,
+                              color: c.ink,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               height: 1.2,
@@ -632,7 +668,7 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Tap any card or "Pick from Gallery" to select wallpapers to shuffle.',
+          'Tap any slot or "Pick from Gallery" to enqueue wallpapers.',
           style: TextStyle(fontSize: 11.5, color: c.textSecondary),
         ),
       ],

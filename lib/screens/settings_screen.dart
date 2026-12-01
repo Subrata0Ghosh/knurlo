@@ -139,8 +139,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
     try {
       final data = jsonDecode(raw) as Map<String, dynamic>;
-      if (data['app'] != AppBranding.appName && data['app'] != 'ModeMint') {
-        throw const FormatException('Not an Azovyn backup');
+      if (data['app'] != AppBranding.appName && data['app'] != 'Azovyn' && data['app'] != 'ModeMint') {
+        throw FormatException('Not a valid ${AppBranding.appName} backup');
       }
 
       if (data['favoriteActions'] is List) {

@@ -14,7 +14,7 @@ class LockScreenTileService : TileService() {
         if (service != null) {
             service.lockScreen()
         } else {
-            Toast.makeText(this, "Enable Azovyn in Accessibility Settings to lock", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Enable Knurlo in Accessibility Settings to lock", Toast.LENGTH_SHORT).show()
         }
     }
 }

@@ -486,22 +486,22 @@ object OverlayController {
 
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpToPx(context, 18).toFloat()
-            setColor(Color.parseColor("#EE091326"))
-            setStroke(dpToPx(context, 1), Color.parseColor("#6635DDAA"))
+            cornerRadius = dpToPx(context, 14).toFloat()
+            setColor(Color.parseColor("#EE161714"))
+            setStroke(dpToPx(context, 1), Color.parseColor("#88F06438"))
         }
         frame.background = bg
 
         val powerIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_power)
-            setColorFilter(Color.parseColor("#20BFC6"))
+            setColorFilter(Color.parseColor("#F06438"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(context, 15), dpToPx(context, 15))
         }
 
         val dot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#9BAAC0"))
+                setColor(Color.parseColor("#B5AEA1"))
             }
             layoutParams = LinearLayout.LayoutParams(dpToPx(context, 3), dpToPx(context, 3)).apply {
                 if (isNav) {
@@ -516,7 +516,7 @@ object OverlayController {
 
         val volIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_vol_up)
-            setColorFilter(Color.parseColor("#35DDAA"))
+            setColorFilter(Color.parseColor("#F0ECE1"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(context, 15), dpToPx(context, 15))
         }
 
@@ -801,9 +801,9 @@ object OverlayController {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpToPx(context, 20).toFloat()
-                setColor(Color.parseColor("#F5111D30"))
-                setStroke(dpToPx(context, 1), Color.parseColor("#24344E"))
+                cornerRadius = dpToPx(context, 16).toFloat()
+                setColor(Color.parseColor("#F61D1F1B"))
+                setStroke(dpToPx(context, 1), Color.parseColor("#2E312B"))
             }
             setPadding(dpToPx(context, 14), dpToPx(context, 14), dpToPx(context, 14), dpToPx(context, 14))
             elevation = dpToPx(context, 12).toFloat()
@@ -846,14 +846,14 @@ object OverlayController {
             setPadding(dpToPx(context, 4), 0, dpToPx(context, 4), dpToPx(context, 10))
         }
         val headerTitle = TextView(context).apply {
-            text = "Azovyn Controls"
+            text = "Knurlo Controls"
             textSize = 13f
-            setTextColor(Color.parseColor("#A6B3C8"))
+            setTextColor(Color.parseColor("#B5AEA1"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f)
         }
         val closeBtn = ImageView(context).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.parseColor("#9BAAC0"))
+            setColorFilter(Color.parseColor("#B5AEA1"))
             layoutParams = LinearLayout.LayoutParams(dpToPx(context, 18), dpToPx(context, 18))
             setOnClickListener { collapseActionPanel(context) }
         }
@@ -880,8 +880,8 @@ object OverlayController {
                         context = context,
                         iconRes = R.drawable.ic_lock,
                         label = "Lock Screen",
-                        accentColor = Color.parseColor("#35DDAA"),
-                        bgColor = Color.parseColor("#18243A")
+                        accentColor = Color.parseColor("#F06438"),
+                        bgColor = Color.parseColor("#252822")
                     ) {
                         collapseActionPanel(context)
                         NotificationActionReceiver.triggerHapticFeedback(context)
@@ -895,8 +895,8 @@ object OverlayController {
                         context = context,
                         iconRes = R.drawable.ic_power,
                         label = "Power Menu",
-                        accentColor = Color.parseColor("#E05260"),
-                        bgColor = Color.parseColor("#2A1B2A")
+                        accentColor = Color.parseColor("#EF6B73"),
+                        bgColor = Color.parseColor("#282020")
                     ) {
                         collapseActionPanel(context)
                         NotificationActionReceiver.triggerHapticFeedback(context)
@@ -918,8 +918,8 @@ object OverlayController {
                     context = context,
                     iconRes = R.drawable.ic_vol_down,
                     label = "Vol -",
-                    accentColor = Color.parseColor("#20BFC6"),
-                    bgColor = Color.parseColor("#18243A")
+                    accentColor = Color.parseColor("#F0ECE1"),
+                    bgColor = Color.parseColor("#252822")
                 ) {
                     adjustVolumeStep(context, raise = false)
                 }
@@ -929,8 +929,8 @@ object OverlayController {
                     context = context,
                     iconRes = R.drawable.ic_vol_up,
                     label = "Vol +",
-                    accentColor = Color.parseColor("#35DDAA"),
-                    bgColor = Color.parseColor("#18243A")
+                    accentColor = Color.parseColor("#F06438"),
+                    bgColor = Color.parseColor("#252822")
                 ) {
                     adjustVolumeStep(context, raise = true)
                 }
@@ -940,8 +940,8 @@ object OverlayController {
                     context = context,
                     iconRes = R.drawable.ic_vol_mute,
                     label = "Mute",
-                    accentColor = Color.parseColor("#F59E0B"),
-                    bgColor = Color.parseColor("#28231A")
+                    accentColor = Color.parseColor("#E3A857"),
+                    bgColor = Color.parseColor("#27241D")
                 ) {
                     NotificationActionReceiver.triggerHapticFeedback(context)
                     audioManager.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
@@ -962,8 +962,8 @@ object OverlayController {
                         context = context,
                         iconRes = R.drawable.ic_screenshot,
                         label = "Shot",
-                        accentColor = Color.parseColor("#35DDAA"),
-                        bgColor = Color.parseColor("#152D2C")
+                        accentColor = Color.parseColor("#57B882"),
+                        bgColor = Color.parseColor("#1D2721")
                     ) {
                         collapseActionPanel(context)
                         NotificationActionReceiver.triggerHapticFeedback(context)
@@ -977,8 +977,8 @@ object OverlayController {
                         context = context,
                         iconRes = android.R.drawable.ic_lock_idle_lock,
                         label = "Pay Safe",
-                        accentColor = Color.parseColor("#20BFC6"),
-                        bgColor = Color.parseColor("#142838")
+                        accentColor = Color.parseColor("#5E86D6"),
+                        bgColor = Color.parseColor("#1D232E")
                     ) {
                         collapseActionPanel(context)
                         pauseForPayment(context, 5)
@@ -991,8 +991,8 @@ object OverlayController {
                         context = context,
                         iconRes = android.R.drawable.ic_lock_power_off,
                         label = "Hide 30m",
-                        accentColor = Color.parseColor("#9BAAC0"),
-                        bgColor = Color.parseColor("#18243A")
+                        accentColor = Color.parseColor("#B5AEA1"),
+                        bgColor = Color.parseColor("#252822")
                     ) {
                         collapseActionPanel(context)
                         hideOverlayTemporarily(context)
@@ -1090,7 +1090,7 @@ object OverlayController {
             }
             val notif = NotificationCompat.Builder(context, chId)
                 .setSmallIcon(R.drawable.ic_stat_button)
-                .setContentTitle("Azovyn • Battery at $levelPct%")
+                .setContentTitle("Knurlo • Battery at $levelPct%")
                 .setContentText("Your charging target ($levelPct%) has been reached.")
                 .setAutoCancel(true)
                 .build()

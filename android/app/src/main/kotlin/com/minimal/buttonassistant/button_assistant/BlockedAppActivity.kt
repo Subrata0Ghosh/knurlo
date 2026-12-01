@@ -42,7 +42,7 @@ class BlockedAppActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#090D16"))
+            setBackgroundColor(Color.parseColor("#121311"))
             setPadding(dp(28), dp(48), dp(28), dp(48))
         }
 
@@ -51,12 +51,12 @@ class BlockedAppActivity : Activity() {
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.12f
-            setTextColor(if (isShorts) Color.parseColor("#F43F5E") else Color.parseColor("#38BDF8"))
+            setTextColor(if (isShorts) Color.parseColor("#C792F5") else Color.parseColor("#F06438"))
             setPadding(dp(14), dp(6), dp(14), dp(6))
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(if (isShorts) Color.parseColor("#24F43F5E") else Color.parseColor("#2438BDF8"))
-                setStroke(dp(1), if (isShorts) Color.parseColor("#66F43F5E") else Color.parseColor("#6638BDF8"))
+                cornerRadius = dp(8).toFloat()
+                setColor(if (isShorts) Color.parseColor("#24C792F5") else Color.parseColor("#24F06438"))
+                setStroke(dp(1), if (isShorts) Color.parseColor("#66C792F5") else Color.parseColor("#66F06438"))
             }
         }
 
@@ -65,9 +65,9 @@ class BlockedAppActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(28), dp(24), dp(24))
             background = GradientDrawable().apply {
-                cornerRadius = dp(24).toFloat()
-                setColor(Color.parseColor("#111827"))
-                setStroke(dp(1), Color.parseColor("#263248"))
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#1D1F1B"))
+                setStroke(dp(1), Color.parseColor("#2E312B"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -80,9 +80,9 @@ class BlockedAppActivity : Activity() {
         val titleView = TextView(this).apply {
             text = title
             textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
+            typeface = Typeface.SERIF
             gravity = Gravity.CENTER
-            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextColor(Color.parseColor("#F0ECE1"))
         }
 
         val subtitleView = TextView(this).apply {
@@ -90,7 +90,7 @@ class BlockedAppActivity : Activity() {
             textSize = 14f
             gravity = Gravity.CENTER
             setLineSpacing(dp(4).toFloat(), 1.0f)
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#B5AEA1"))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -108,10 +108,10 @@ class BlockedAppActivity : Activity() {
             isAllCaps = false
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#080D1B"))
+            setTextColor(Color.parseColor("#0E110E"))
             background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor("#45E6B0"))
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#57B882"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -133,11 +133,11 @@ class BlockedAppActivity : Activity() {
                 text = "Go to Home Screen"
                 isAllCaps = false
                 textSize = 13f
-                setTextColor(Color.parseColor("#A6B3C8"))
+                setTextColor(Color.parseColor("#B5AEA1"))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(Color.parseColor("#192941"))
-                    setStroke(dp(1), Color.parseColor("#233552"))
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#252822"))
+                    setStroke(dp(1), Color.parseColor("#2E312B"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -155,14 +155,14 @@ class BlockedAppActivity : Activity() {
 
         val openAssistantBtn = if (!isStrictLocked) {
             Button(this).apply {
-                text = "Manage Rules in Azovyn"
+                text = "Manage Rules in Knurlo"
                 isAllCaps = false
                 textSize = 13f
-                setTextColor(Color.parseColor("#A6B3C8"))
+                setTextColor(Color.parseColor("#B5AEA1"))
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(Color.parseColor("#121F34"))
-                    setStroke(dp(1), Color.parseColor("#233552"))
+                    cornerRadius = dp(12).toFloat()
+                    setColor(Color.parseColor("#1D1F1B"))
+                    setStroke(dp(1), Color.parseColor("#2E312B"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,

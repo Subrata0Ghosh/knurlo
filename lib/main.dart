@@ -8,14 +8,6 @@ import 'widgets/modemint_components.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: AppTheme.background,
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
   runApp(const ButtonAssistantApp());
 }
 
@@ -56,10 +48,25 @@ class _ButtonAssistantAppState extends State<ButtonAssistantApp> {
     return AnimatedBuilder(
       animation: _themeController,
       builder: (context, _) {
+        final effectiveDark = _themeController.mode == ThemeMode.dark ||
+            (_themeController.mode == ThemeMode.system &&
+                MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark);
+
+        SystemChrome.setSystemUIOverlayStyle(
+          SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: effectiveDark ? Brightness.light : Brightness.dark,
+            systemNavigationBarColor: effectiveDark
+                ? KnurloColors.dark.secondaryBackground
+                : KnurloColors.light.secondaryBackground,
+            systemNavigationBarIconBrightness: effectiveDark ? Brightness.light : Brightness.dark,
+          ),
+        );
+
         final homeWidget = _onboardingDone == null
             ? const Scaffold(
                 body: Center(
-                  child: ModeMintLogo(size: 76),
+                  child: KnurloLogo(size: 72),
                 ),
               )
             : (_onboardingDone!

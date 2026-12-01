@@ -10,132 +10,123 @@ class HelpFullscreenGuide extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
     return Scaffold(
-      appBar: const ModeMintAppBar(
-        title: 'Fullscreen & Gaming Guide',
-        subtitle: 'Zero-distraction overlay safeguards',
+      appBar: ModeMintAppBar(
+        title: 'Field Guide',
+        subtitle: 'Gesture nav, overlays & privacy',
+        accentIndicator: c.cobalt,
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
         children: [
-          _buildHeroBanner(c),
-          const SizedBox(height: 18),
-          _buildTipCard(
-            c: c,
-            icon: Icons.screen_rotation_rounded,
-            iconColor: c.mint,
-            title: '1. Landscape Shield (Auto-Hide)',
-            description:
-                'When you rotate your device to watch videos or play games in landscape mode, the floating pill automatically hides and returns in portrait.',
-          ),
-          const SizedBox(height: 12),
-          _buildTipCard(
-            c: c,
-            icon: Icons.border_right_rounded,
-            iconColor: c.teal,
-            title: '2. Smart Edge Docking (Idle Notch)',
-            description:
-                'In portrait mode, after 3.5 seconds of inactivity, the pill tucks discreetly against the bezel or nav bar with low opacity.',
-          ),
-          const SizedBox(height: 12),
-          _buildTipCard(
-            c: c,
-            icon: Icons.notifications_active_rounded,
-            iconColor: c.danger,
-            title: '3. Fullscreen Notification Controls',
-            description:
-                'Pull down the notification shade anytime during fullscreen games to adjust volume, lock screen, or trigger Pay Safe.',
-          ),
-          const SizedBox(height: 12),
-          _buildTipCard(
-            c: c,
-            icon: Icons.dashboard_customize_rounded,
-            iconColor: c.warning,
-            title: '4. Quick Settings Tiles & Widget',
-            description:
-                'Add ${AppBranding.appName} Lock Screen, Power Menu, and Volume Panel Quick Settings tiles or the home-screen widget for 1-tap access.',
-          ),
-          const SizedBox(height: 12),
-          _buildTipCard(
-            c: c,
-            icon: Icons.snooze_rounded,
-            iconColor: c.textSecondary,
-            title: '5. Quick Snooze for 30 Minutes',
-            description:
-                'Tap the floating pill and select "Hide 30m" to temporarily suspend the overlay during movies or matches.',
-          ),
-          const SizedBox(height: 24),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeroBanner(ModeMintColors c) {
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: c.mint.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
+          StudioSheet(
+            leftAccent: c.signal,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('FIELD NOTES · 01',
+                    style: AppTheme.studioLabel(context, size: 10, color: c.signal)),
+                const SizedBox(height: 4),
+                Text(
+                  '${AppBranding.appName} Works Beside Gesture Nav',
+                  style: AppTheme.editorialDisplay(context, size: 20),
                 ),
-                child: Icon(Icons.sports_esports_rounded, color: c.mint, size: 24),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Zero-Distraction Design',
-                        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    const SizedBox(height: 2),
-                    Text('Engineered to stay out of your way',
-                        style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
-                  ],
+                const SizedBox(height: 6),
+                Text(
+                  'No root, no system nav replacement, and zero conflict with bottom-swipe or edge-back Android gestures.',
+                  style: TextStyle(fontSize: 13, color: c.textSecondary, height: 1.45),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          Text(
-            '${AppBranding.appName} uses multi-stage auto-docking, Payment Shield, and landscape detection so floating controls never obstruct games, videos, or UPI apps.',
-            style: TextStyle(fontSize: 13, height: 1.45, color: c.textSecondary),
+          const SizedBox(height: 20),
+          StudioSectionLabel(index: '01', title: 'Instrument Reference', accentColor: c.ink),
+          const SizedBox(height: 8),
+          _guideCard(
+            context,
+            index: '01',
+            color: c.signal,
+            icon: Icons.touch_app_outlined,
+            title: 'One-Tap Floating Hardware Bar',
+            desc: 'Anchor the compact capsule along either screen edge or beside the bottom navigation pill. Trigger Power Menu, Lock Screen, Screenshot, and Volume without wearing out physical switches.',
+          ),
+          const SizedBox(height: 10),
+          _guideCard(
+            context,
+            index: '02',
+            color: c.cobalt,
+            icon: Icons.verified_user_outlined,
+            title: 'Payment Shield for UPI & Banking',
+            desc: 'Whenever PhonePe, Google Pay, Paytm, BHIM, or banking apps open in the foreground, overlays automatically hide and accessibility listeners yield so payment confirmation stays unblocked.',
+          ),
+          const SizedBox(height: 10),
+          _guideCard(
+            context,
+            index: '03',
+            color: c.plum,
+            icon: Icons.play_disabled_outlined,
+            title: 'Selective Short-Video & Site Guard',
+            desc: 'Filter YouTube Shorts, Instagram Reels, or specific web domains without disabling the rest of YouTube or mobile web research.',
+          ),
+          const SizedBox(height: 10),
+          _guideCard(
+            context,
+            index: '04',
+            color: c.sage,
+            icon: Icons.lock_clock_outlined,
+            title: 'Strict Focus Lock & Auto-Unlock',
+            desc: 'When Strict Lock is armed, rule disabling and app uninstall stay locked only until your selected countdown finishes — then everything unlocks automatically.',
+          ),
+          const SizedBox(height: 10),
+          _guideCard(
+            context,
+            index: '05',
+            color: c.ochre,
+            icon: Icons.shield_outlined,
+            title: 'Local Processing & Backups',
+            desc: 'All usage stats, schedules, and configuration backups stay locally on your device. No analytics SDKs, no cloud uploads.',
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTipCard({
-    required ModeMintColors c,
+  Widget _guideCard(
+    BuildContext context, {
+    required String index,
+    required Color color,
     required IconData icon,
-    required Color iconColor,
     required String title,
-    required String description,
+    required String desc,
   }) {
-    return DashboardCard(
+    final c = AppTheme.of(context);
+    return StudioSheet(
+      padding: const EdgeInsets.all(15),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(9),
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: iconColor, size: 22),
+          Column(
+            children: [
+              Text(index, style: AppTheme.monoReadout(context, size: 11, color: color)),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: color.withValues(alpha: 0.35)),
+                ),
+                child: Icon(icon, color: color, size: 19),
+              ),
+            ],
           ),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                const SizedBox(height: 5),
-                Text(description, style: TextStyle(fontSize: 12.5, height: 1.4, color: c.textSecondary)),
+                Text(title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: c.ink)),
+                const SizedBox(height: 4),
+                Text(desc, style: TextStyle(fontSize: 12.5, color: c.textSecondary, height: 1.4)),
               ],
             ),
           ),

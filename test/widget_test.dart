@@ -229,28 +229,40 @@ void main() {
     );
   });
 
-  testWidgets('Azovyn renders Home, Control, Focus, Tools, Settings and preserves actions',
+  testWidgets('Knurlo renders Home, Control, Focus, Tools, Settings and preserves actions',
       (WidgetTester tester) async {
     await tester.pumpWidget(const ButtonAssistantApp());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Home dashboard branding & sections
+    // Verify default Daylight Studio theme (ThemeMode.light)
+    final initialMatApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(initialMatApp.themeMode, ThemeMode.light);
+
+    // Home Studio Broadsheet header & Smart Modes
     expect(find.text(AppBranding.appName), findsOneWidget);
     expect(find.text(AppBranding.tagline), findsOneWidget);
-    expect(find.byTooltip('Search Tools'), findsOneWidget);
-    expect(find.text('Search tools...'), findsNothing);
-    expect(find.text('Virtual Hardware Keys'), findsOneWidget);
-    expect(find.text('${AppBranding.appName} Suite'), findsOneWidget);
-    expect(find.text('Payment Shield'), findsOneWidget);
-    expect(find.text('Auto Wallpaper'), findsOneWidget);
+    expect(find.text('SMART MODES'), findsOneWidget);
+    expect(find.text('Study'), findsOneWidget);
 
     await tester.scrollUntilVisible(
-      find.text('Quick Actions'),
+      find.text('VIRTUAL HARDWARE KEYS'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('VIRTUAL HARDWARE KEYS'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('QUICK ACTIONS'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('QUICK ACTIONS'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Lock'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.text('Lock'));
     await tester.pump();
 
@@ -260,14 +272,20 @@ void main() {
     expect(calledMethods.contains('lockScreen'), isTrue);
 
     await tester.scrollUntilVisible(
-      find.text('Study'),
+      find.text('${AppBranding.appName.toUpperCase()} SUITE'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Smart Modes'), findsWidgets);
-    expect(find.text('Study'), findsOneWidget);
+    expect(find.text('${AppBranding.appName.toUpperCase()} SUITE'), findsOneWidget);
+    expect(find.text('Payment Shield'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Auto Wallpaper'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Auto Wallpaper'), findsOneWidget);
 
-    // 4 Navigation destinations
+    // 4 Studio Dock destinations
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Control'), findsOneWidget);
     expect(find.text('Focus'), findsOneWidget);
@@ -277,8 +295,8 @@ void main() {
     await tester.tap(find.text('Control'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Custom Overlay'), findsOneWidget);
-    expect(find.text('Virtual Hardware Keys'), findsWidgets);
+    expect(find.text('Control Console'), findsOneWidget);
+    expect(find.text('VIRTUAL HARDWARE KEYS'), findsWidgets);
     await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pump();
     expect(find.text('Nav Right'), findsOneWidget);
@@ -358,32 +376,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     await tester.drag(find.byType(ListView).last, const Offset(0, -200));
     await tester.pump();
-    expect(find.text('Weekly Usage Insights'), findsOneWidget);
+    expect(find.text('WEEKLY USAGE INSIGHTS'), findsOneWidget);
 
-    // Tools destination
+    // Tools destination + live inline directory filter
     await tester.tap(find.text('Tools'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    expect(find.text('Device Utilities'), findsOneWidget);
-    expect(find.text('Battery & Charging'), findsOneWidget);
+    expect(find.text('Tools'), findsWidgets);
+    expect(find.text('BATTERY & POWER'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Wallpaper Manager'),
+      find.text('Auto Wallpaper Engine'),
       250,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: verticalScrollable.last,
     );
-    expect(find.text('Wallpaper Manager'), findsOneWidget);
+    expect(find.text('Auto Wallpaper Engine'), findsOneWidget);
     expect(find.text('Active • Folder shuffle (12 images)'), findsOneWidget);
 
-    // Settings & Theme switcher (Dark -> Light)
+    await tester.scrollUntilVisible(
+      find.byType(TextField),
+      -250,
+      scrollable: verticalScrollable.last,
+    );
+    await tester.enterText(find.byType(TextField), 'wallpaper');
+    await tester.pump();
+    expect(find.text('BATTERY & POWER'), findsNothing);
+    expect(find.text('Auto Wallpaper Engine'), findsOneWidget);
+
+    // Settings & Theme switcher (Light -> Dark -> Light)
     await tester.tap(find.byTooltip('Settings').last);
     await tester.pumpAndSettle();
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('APPEARANCE'), findsOneWidget);
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    final darkMatApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(darkMatApp.themeMode, ThemeMode.dark);
 
     await tester.tap(find.text('Light'));
     await tester.pumpAndSettle();
-    final matApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(matApp.themeMode, ThemeMode.light);
+    final lightMatApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(lightMatApp.themeMode, ThemeMode.light);
   });
 
   testWidgets('Permission Centre handles denied permissions and shows Accessibility disclosure',
@@ -430,6 +463,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(AppBranding.appName), findsOneWidget);
-    expect(find.text('${AppBranding.appName} Suite'), findsOneWidget);
+    expect(find.text(AppBranding.tagline), findsOneWidget);
   });
 }

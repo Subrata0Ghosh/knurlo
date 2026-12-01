@@ -530,7 +530,7 @@ class MainActivity : FlutterActivity() {
                             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
                             putExtra(
                                 DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                "Prevents Azovyn from being uninstalled while a Strict Focus Lock time period is active."
+                                "Prevents Knurlo from being uninstalled while a Strict Focus Lock time period is active."
                             )
                         }
                         startActivity(intent)
@@ -953,7 +953,7 @@ class MainActivity : FlutterActivity() {
                         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE)
                             type = "application/json"
-                            putExtra(Intent.EXTRA_TITLE, "azovyn_backup.json")
+                            putExtra(Intent.EXTRA_TITLE, "knurlo_backup.json")
                         }
                         @Suppress("DEPRECATION")
                         startActivityForResult(intent, REQ_EXPORT_BACKUP)

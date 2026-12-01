@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../config/app_branding.dart';
 import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
@@ -17,96 +16,116 @@ class PowerToolsScreen extends StatefulWidget {
   State<PowerToolsScreen> createState() => _PowerToolsScreenState();
 }
 
-class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBindingObserver {
-  bool _isLoading = true;
-  Map<String, dynamic> _diagnostics = {};
+class _PowerToolsScreenState extends State<PowerToolsScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  bool _torchOn = false;
+  bool _keepAwake = false;
+  int _ringerMode = 2; // 2=Normal, 1=Vibrate, 0=Silent
+  Map<String, dynamic> _battery = {'level': 100, 'isCharging': false, 'temperature': 25.0};
+  Map<String, dynamic> _diag = {};
   Map<String, dynamic> _volumes = {};
-  Map<String, dynamic> _batteryInfo = {'level': 100, 'isCharging': false, 'temperature': 25.0};
-  Map<String, dynamic> _wallpaperCfg = {};
-  bool _chargingAlertEnabled = false;
-  int _chargingAlertTarget = 90;
   bool _extraDimEnabled = false;
   double _extraDimOpacity = 0.35;
   String _shakeAction = 'none';
-  bool _isTorchOn = false;
-  bool _isScreenAwake = false;
-  int _ringerMode = 2;
+  bool _wallpaperEnabled = false;
+  String _wallpaperMode = 'shuffle';
+  String _wallpaperSource = 'gallery';
+  int _wallpaperCount = 0;
+  bool _chargingAlertEnabled = false;
+  int _chargingTargetLevel = 90;
+  List<String> _pinnedActions = ['Torch', 'Lock', 'Extra Dim', 'Mute Ring'];
+  bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _loadAllData();
+    _loadToolsState();
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    _searchController.dispose();
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _loadAllData();
+  Future<void> _loadToolsState() async {
+    final results = await Future.wait([
+      NativeBridge.getRingerMode(),
+      NativeBridge.getBatteryInfo(),
+      NativeBridge.getSystemDiagnostics(),
+      NativeBridge.getMultiStreamVolumes(),
+      NativeBridge.getExtraDimSettings(),
+      NativeBridge.getShakeAction(),
+      NativeBridge.getWallpaperConfig(),
+      NativeBridge.getChargingAlertConfig(),
+      SmartModeController.getFavoriteActions(),
+    ]);
+
+    if (mounted) {
+      final wp = results[6] as Map<String, dynamic>;
+      final dim = results[4] as Map<String, dynamic>;
+      final charge = results[7] as Map<String, dynamic>;
+      final favs = results[8] as List<String>;
+      setState(() {
+        _ringerMode = results[0] as int;
+        _battery = results[1] as Map<String, dynamic>;
+        _diag = results[2] as Map<String, dynamic>;
+        _volumes = results[3] as Map<String, dynamic>;
+        _extraDimEnabled = (dim['enabled'] as bool?) ?? false;
+        _extraDimOpacity = ((dim['opacity'] as num?) ?? 0.35).toDouble();
+        _shakeAction = results[5] as String;
+        _wallpaperEnabled = (wp['enabled'] as bool?) ?? false;
+        _wallpaperMode = (wp['mode'] as String?) ?? 'shuffle';
+        _wallpaperSource = (wp['source'] as String?) ?? 'gallery';
+        final uris = wp['galleryUris'];
+        _wallpaperCount = _wallpaperSource == 'folder'
+            ? ((wp['folderImageCount'] as num?)?.toInt() ?? 0)
+            : (uris is List ? uris.length : 0);
+        _chargingAlertEnabled = (charge['enabled'] as bool?) ?? false;
+        _chargingTargetLevel = ((charge['targetLevel'] as num?) ?? 90).toInt();
+        if (favs.isNotEmpty) _pinnedActions = favs;
+        _isLoading = false;
+      });
     }
   }
 
-  Future<void> _loadAllData() async {
-    try {
-      final diag = await NativeBridge.getSystemDiagnostics();
-      final vols = await NativeBridge.getMultiStreamVolumes();
-      final dim = await NativeBridge.getExtraDimSettings();
-      final shake = await NativeBridge.getShakeAction();
-      final ringer = await NativeBridge.getRingerMode();
-      final battery = await NativeBridge.getBatteryInfo();
-      final wp = await NativeBridge.getWallpaperConfig();
-      final charging = await NativeBridge.getChargingAlertConfig();
-
-      if (mounted) {
-        setState(() {
-          _diagnostics = diag;
-          _volumes = vols;
-          _batteryInfo = battery;
-          _wallpaperCfg = wp;
-          _chargingAlertEnabled = (charging['enabled'] as bool?) ?? false;
-          _chargingAlertTarget = (charging['targetLevel'] as int?) ?? 90;
-          _extraDimEnabled = (dim['enabled'] as bool?) ?? false;
-          _extraDimOpacity = ((dim['opacity'] as num?) ?? 0.35).toDouble();
-          _shakeAction = shake;
-          _ringerMode = ringer;
-        });
-      }
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+  bool _matchesQuery(List<String> keywords) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return keywords.any((k) => k.toLowerCase().contains(q));
   }
 
-  Future<void> _setStreamVolume(String stream, int volume) async {
-    await NativeBridge.setSpecificStreamVolume(stream, volume);
-    final vols = await NativeBridge.getMultiStreamVolumes();
-    if (mounted) setState(() => _volumes = vols);
+  Future<void> _togglePinAction(String label) async {
+    final next = List<String>.from(_pinnedActions);
+    if (next.contains(label)) {
+      if (next.length > 1) next.remove(label);
+    } else {
+      next.add(label);
+    }
+    setState(() => _pinnedActions = next);
+    await SmartModeController.saveFavoriteActions(next);
   }
 
   @override
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
-    if (_isLoading) {
-      return Scaffold(
-        body: Center(child: CircularProgressIndicator(color: c.mint)),
-      );
-    }
+    final showBattery = _matchesQuery(['battery', 'charge', 'power', 'temperature', 'voltage', 'health', 'alert']);
+    final showAcoustic = _matchesQuery(['sound', 'audio', 'volume', 'media', 'ring', 'alarm', 'notification', 'vibrate', 'silent', 'torch', 'flashlight', 'awake']);
+    final showDisplay = _matchesQuery(['wallpaper', 'shuffle', 'display', 'extra dim', 'dim', 'brightness', 'screen']);
+    final showDiagnostics = _matchesQuery(['diagnostics', 'ram', 'memory', 'storage', 'cpu', 'android', 'refresh', 'uptime', 'shake', 'gesture']);
 
     return Scaffold(
       appBar: ModeMintAppBar(
         title: 'Tools',
-        subtitle: 'Battery, wallpaper, audio & diagnostics',
+        subtitle: 'Pocket utility directory & device instruments',
+        accentIndicator: c.ochre,
         actions: [
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: 'Refresh telemetry',
             icon: Icon(Icons.refresh_rounded, color: c.textSecondary),
-            onPressed: _loadAllData,
+            onPressed: _loadToolsState,
           ),
           if (widget.themeController != null)
             IconButton(
@@ -114,205 +133,568 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBinding
               icon: Icon(Icons.settings_outlined, color: c.textSecondary),
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => SettingsScreen(themeController: widget.themeController!)),
-              ).then((_) => _loadAllData()),
+                MaterialPageRoute(
+                  builder: (_) => SettingsScreen(themeController: widget.themeController!),
+                ),
+              ),
             ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _loadAllData,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      body: _isLoading
+          ? Center(child: CircularProgressIndicator(color: c.ochre))
+          : RefreshIndicator(
+              onRefresh: _loadToolsState,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 36),
+                children: [
+                  _buildSearchBar(c),
+                  if (_searchQuery.trim().isEmpty) ...[
+                    const SizedBox(height: 14),
+                    _buildPinnedRack(c),
+                  ],
+                  if (showBattery) ...[
+                    const SizedBox(height: 20),
+                    StudioSectionLabel(index: '01', title: 'Battery & Power', accentColor: c.ochre),
+                    const SizedBox(height: 8),
+                    _buildBatteryInstrument(c),
+                  ],
+                  if (showAcoustic) ...[
+                    const SizedBox(height: 20),
+                    StudioSectionLabel(index: '02', title: 'Acoustic & Switch Deck', accentColor: c.signal),
+                    const SizedBox(height: 8),
+                    _buildAcousticDeck(c),
+                  ],
+                  if (showDisplay) ...[
+                    const SizedBox(height: 20),
+                    StudioSectionLabel(index: '03', title: 'Display & Wallpaper', accentColor: c.plum),
+                    const SizedBox(height: 8),
+                    _buildDisplayAndWallpaperSection(c),
+                  ],
+                  if (showDiagnostics) ...[
+                    const SizedBox(height: 20),
+                    StudioSectionLabel(index: '04', title: 'Diagnostics & Motion', accentColor: c.cobalt),
+                    const SizedBox(height: 8),
+                    _buildDiagnosticsAndMotionSection(c),
+                  ],
+                  if (!showBattery && !showAcoustic && !showDisplay && !showDiagnostics) ...[
+                    const SizedBox(height: 28),
+                    EmptyState(
+                      icon: Icons.search_off_rounded,
+                      title: 'No matching tools',
+                      message: 'No pocket utilities match "$_searchQuery".',
+                      actionLabel: 'Clear Search',
+                      onAction: () {
+                        _searchController.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildSearchBar(ModeMintColors c) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      decoration: BoxDecoration(
+        color: c.well,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: c.rule),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, size: 19, color: c.textSecondary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              style: TextStyle(color: c.ink, fontSize: 13.5),
+              decoration: InputDecoration(
+                hintText: 'Search battery, mixer, wallpaper, dim, ram...',
+                hintStyle: TextStyle(color: c.textMuted, fontSize: 13),
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+              onChanged: (v) => setState(() => _searchQuery = v),
+            ),
+          ),
+          if (_searchQuery.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                _searchController.clear();
+                setState(() => _searchQuery = '');
+              },
+              child: Icon(Icons.close_rounded, size: 18, color: c.textSecondary),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPinnedRack(ModeMintColors c) {
+    final items = [
+      (
+        label: 'Flashlight',
+        pinKey: 'Torch',
+        icon: _torchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_outlined,
+        active: _torchOn,
+        badge: _torchOn ? 'ON' : 'OFF',
+        accent: c.ochre,
+        onTap: () async {
+          final isOn = await NativeBridge.toggleTorch();
+          await SmartModeController.recordToolUsage('Flashlight');
+          if (mounted) setState(() => _torchOn = isOn);
+        },
+      ),
+      (
+        label: 'Keep Awake',
+        pinKey: 'Keep Awake',
+        icon: Icons.visibility_outlined,
+        active: _keepAwake,
+        badge: _keepAwake ? 'AWAKE' : 'AUTO',
+        accent: c.sage,
+        onTap: () async {
+          final next = !_keepAwake;
+          await NativeBridge.setKeepScreenOn(next);
+          await SmartModeController.recordToolUsage('Keep Awake');
+          if (mounted) setState(() => _keepAwake = next);
+        },
+      ),
+      (
+        label: 'Extra Dim',
+        pinKey: 'Extra Dim',
+        icon: Icons.brightness_low_rounded,
+        active: _extraDimEnabled,
+        badge: _extraDimEnabled ? '${(_extraDimOpacity * 100).round()}%' : 'OFF',
+        accent: c.plum,
+        onTap: () async {
+          final next = !_extraDimEnabled;
+          await NativeBridge.setExtraDim(enable: next, opacity: _extraDimOpacity);
+          await SmartModeController.recordToolUsage('Extra Dim');
+          if (mounted) setState(() => _extraDimEnabled = next);
+        },
+      ),
+      (
+        label: 'Mute Ring',
+        pinKey: 'Mute Ring',
+        icon: _ringerMode == 2 ? Icons.volume_up_outlined : Icons.volume_off_outlined,
+        active: _ringerMode != 2,
+        badge: _ringerMode == 2 ? 'RING' : (_ringerMode == 1 ? 'VIB' : 'SILENT'),
+        accent: c.signal,
+        onTap: () async {
+          final next = _ringerMode == 2 ? 0 : 2;
+          await _setRingerMode(next);
+        },
+      ),
+      (
+        label: 'Lock',
+        pinKey: 'Lock',
+        icon: Icons.lock_outline_rounded,
+        active: false,
+        badge: 'KEY',
+        accent: c.cobalt,
+        onTap: () async {
+          await SmartModeController.recordToolUsage('Lock Screen');
+          await NativeBridge.lockScreen();
+        },
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const SectionHeader(title: 'Device Utilities'),
-            const SizedBox(height: 10),
-            _buildBatteryAndChargingCard(c),
-            const SizedBox(height: 14),
-            _buildQuickUtilitiesCard(c),
-            const SizedBox(height: 14),
-            _buildMultiStreamVolumeCard(c),
-            const SizedBox(height: 14),
-            _buildDeviceDiagnosticsCard(c),
-            const SizedBox(height: 20),
-            const SectionHeader(title: 'Display'),
-            const SizedBox(height: 10),
-            _buildWallpaperCard(c),
-            const SizedBox(height: 14),
-            _buildExtraDimCard(c),
-            const SizedBox(height: 20),
-            const SectionHeader(title: 'Automation'),
-            const SizedBox(height: 10),
-            _buildMotionGesturesCard(c),
+            Text('PINNED BENCH STRIP', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
+            Text('Hold to pin/unpin', style: TextStyle(fontSize: 11, color: c.textMuted)),
           ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 76,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, idx) {
+              final item = items[idx];
+              final isPinned = _pinnedActions.contains(item.pinKey);
+              return GestureDetector(
+                onTap: item.onTap,
+                onLongPress: () => _togglePinAction(item.pinKey),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 96,
+                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
+                  decoration: BoxDecoration(
+                    color: item.active ? item.accent.withValues(alpha: 0.13) : c.surface,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(
+                      color: item.active ? item.accent : (isPinned ? c.rule : c.rule.withValues(alpha: 0.6)),
+                      width: item.active ? 1.4 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Icon(item.icon, size: 17, color: item.active ? item.accent : c.ink),
+                          Text(
+                            item.badge,
+                            style: AppTheme.monoReadout(
+                              context,
+                              size: 9.5,
+                              weight: FontWeight.w700,
+                              color: item.active ? item.accent : c.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink,
+                              ),
+                            ),
+                          ),
+                          if (isPinned)
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(color: item.accent, shape: BoxShape.circle),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBatteryInstrument(ModeMintColors c) {
+    final level = (_battery['level'] as num?)?.toInt() ?? 100;
+    final charging = (_battery['isCharging'] as bool?) ?? false;
+    final temp = (_battery['temperature'] as num?)?.toDouble() ?? 25.0;
+    final volts = ((_battery['voltageMv'] as num?)?.toInt() ?? 4000) / 1000.0;
+    final statusColor = charging ? c.sage : (level < 20 ? c.crimson : c.ochre);
+
+    return StudioSheet(
+      leftAccent: statusColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '$level%',
+                style: AppTheme.editorialDisplay(context, size: 36, color: c.ink),
+              ),
+              const SizedBox(width: 10),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+                  ),
+                  child: Text(
+                    charging ? 'CHARGING' : (level < 20 ? 'LOW CELL' : 'NOMINAL'),
+                    style: AppTheme.studioLabel(context, size: 9.5, color: statusColor),
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${temp.toStringAsFixed(1)}°C',
+                    style: AppTheme.monoReadout(context, size: 13, weight: FontWeight.w700, color: c.ink),
+                  ),
+                  Text(
+                    '${volts.toStringAsFixed(2)} V · ${(_battery['health'] as String?) ?? 'Good'}',
+                    style: AppTheme.monoReadout(context, size: 10.5, color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          StudioMeterBar(progress: (level / 100).clamp(0.0, 1.0), color: statusColor, height: 8),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: c.rule),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Battery Charge Alert',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+            ),
+            subtitle: Text(
+              _chargingAlertEnabled
+                  ? 'Alerts when charge reaches $_chargingTargetLevel%'
+                  : 'Notify before overcharging overnight',
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+            ),
+            value: _chargingAlertEnabled,
+            onChanged: (v) async {
+              setState(() => _chargingAlertEnabled = v);
+              await NativeBridge.saveChargingAlertConfig(
+                enabled: v,
+                targetLevel: _chargingTargetLevel,
+              );
+            },
+          ),
+          if (_chargingAlertEnabled) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [80, 85, 90, 95, 100].map((target) {
+                final selected = _chargingTargetLevel == target;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () async {
+                      setState(() => _chargingTargetLevel = target);
+                      await NativeBridge.saveChargingAlertConfig(
+                        enabled: _chargingAlertEnabled,
+                        targetLevel: target,
+                      );
+                    },
+                    child: Container(
+                      margin: EdgeInsets.only(right: target == 100 ? 0 : 6),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      decoration: BoxDecoration(
+                        color: selected ? c.ochre.withValues(alpha: 0.16) : c.well,
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: selected ? c.ochre : c.rule),
+                      ),
+                      child: Center(
+                        child: Text(
+                          '$target%',
+                          style: AppTheme.monoReadout(
+                            context,
+                            size: 11.5,
+                            weight: FontWeight.w700,
+                            color: selected ? c.ochre : c.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAcousticDeck(ModeMintColors c) {
+    return StudioSheet(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('RINGER PROFILE', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
+            ),
+            child: Row(
+              children: [
+                _ringerKey(c, 2, Icons.notifications_active_outlined, 'Normal'),
+                _ringerKey(c, 1, Icons.vibration_rounded, 'Vibrate'),
+                _ringerKey(c, 0, Icons.notifications_off_outlined, 'Silent'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Divider(height: 1, color: c.rule),
+          const SizedBox(height: 14),
+          Text('CHANNEL MIXER', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
+          const SizedBox(height: 10),
+          _streamSlider(c, 'media', 'Media', Icons.music_note_outlined, c.signal),
+          _streamSlider(c, 'ring', 'Ringtone', Icons.ring_volume_outlined, c.cobalt),
+          _streamSlider(c, 'alarm', 'Alarm', Icons.alarm_rounded, c.ochre),
+          _streamSlider(c, 'notification', 'Alerts', Icons.notifications_none_rounded, c.sage),
+        ],
+      ),
+    );
+  }
+
+  Widget _ringerKey(ModeMintColors c, int mode, IconData icon, String label) {
+    final selected = _ringerMode == mode;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => _setRingerMode(mode),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? c.surface : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+            border: selected ? Border.all(color: c.rule) : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: selected ? c.signal : c.textSecondary),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? c.ink : c.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildBatteryAndChargingCard(ModeMintColors c) {
-    final pct = (_batteryInfo['level'] as int?) ?? 100;
-    final isCharging = (_batteryInfo['isCharging'] as bool?) ?? false;
-    final temp = ((_batteryInfo['temperature'] as num?) ?? 25.0).toDouble();
-    final voltageMv = (_batteryInfo['voltageMv'] as int?) ?? 0;
-    final plugged = (_batteryInfo['pluggedType'] as String?) ?? (isCharging ? 'Charging' : 'On Battery');
-    final health = (_batteryInfo['health'] as String?) ?? 'Good';
+  Future<void> _setRingerMode(int mode) async {
+    final ok = await NativeBridge.setRingerMode(mode);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Grant DND access in Permission Centre to switch Silent mode.'),
+          action: SnackBarAction(
+            label: 'Permissions',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    await SmartModeController.recordToolUsage('Ringer Mode');
+    if (mounted) setState(() => _ringerMode = mode);
+  }
 
-    return DashboardCard(
-      borderColor: isCharging ? c.mint.withValues(alpha: 0.45) : c.border,
+  Widget _streamSlider(
+    ModeMintColors c,
+    String key,
+    String label,
+    IconData icon,
+    Color accent,
+  ) {
+    final stream = _volumes[key] as Map?;
+    final current = ((stream?['current'] as num?) ?? 5).toDouble();
+    final max = ((stream?['max'] as num?) ?? 15).toDouble().clamp(1.0, 30.0);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: accent),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 68,
+            child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.ink)),
+          ),
+          Expanded(
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+              ),
+              child: Slider(
+                value: current.clamp(0.0, max),
+                min: 0,
+                max: max,
+                divisions: max.toInt(),
+                activeColor: accent,
+                inactiveColor: c.well,
+                onChanged: (v) {
+                  setState(() {
+                    _volumes[key] = {'current': v.round(), 'max': max.round()};
+                  });
+                },
+                onChangeEnd: (v) => NativeBridge.setSpecificStreamVolume(key, v.round()),
+              ),
+            ),
+          ),
+          SizedBox(
+            width: 44,
+            child: Text(
+              '${current.round()}/${max.round()}',
+              textAlign: TextAlign.end,
+              style: AppTheme.monoReadout(context, size: 11, color: c.textSecondary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDisplayAndWallpaperSection(ModeMintColors c) {
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    return StudioSheet(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                isCharging ? Icons.battery_charging_full_rounded : Icons.battery_std_rounded,
-                color: isCharging ? c.mint : c.teal,
-                size: 24,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Battery & Charging',
-                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    Text('$plugged • Health: $health', style: TextStyle(fontSize: 12, color: c.textSecondary)),
-                  ],
-                ),
-              ),
-              Text('$pct%', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: isCharging ? c.mint : c.textPrimary)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              _telemetryChip(c, 'Temp', '${temp.toStringAsFixed(1)}°C'),
-              const SizedBox(width: 8),
-              _telemetryChip(c, 'Voltage', voltageMv > 0 ? '${(voltageMv / 1000).toStringAsFixed(2)}V' : '—'),
-              const SizedBox(width: 8),
-              _telemetryChip(c, 'Alert', _chargingAlertEnabled ? '$_chargingAlertTarget%' : 'Off'),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            title: Text('Charging Target Notification ($_chargingAlertTarget%)',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.textPrimary)),
-            subtitle: Text('Notifies while ${AppBranding.appName} service runs (alerts only; cannot cut hardware power)', style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
-            value: _chargingAlertEnabled,
-            onChanged: (v) async {
-              setState(() => _chargingAlertEnabled = v);
-              await NativeBridge.saveChargingAlertConfig(enabled: v, targetLevel: _chargingAlertTarget);
-            },
-          ),
-          if (!isCharging && pct <= 20)
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: c.warning.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.warning.withValues(alpha: 0.45)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.battery_alert_rounded, color: c.warning, size: 17),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Low battery ($pct%): Connect a charger soon.',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.warning),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (temp >= 42.0)
-            Container(
-              margin: const EdgeInsets.only(top: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: c.danger.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: c.danger.withValues(alpha: 0.45)),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.thermostat_rounded, color: c.danger, size: 17),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Elevated battery temperature (${temp.toStringAsFixed(1)}°C). Pause fast charging or heavy apps if warm.',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.danger),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _telemetryChip(ModeMintColors c, String label, String value) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(color: c.surfaceElevated, borderRadius: BorderRadius.circular(10)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: TextStyle(fontSize: 10.5, color: c.textSecondary)),
-            const SizedBox(height: 2),
-            Text(value, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWallpaperCard(ModeMintColors c) {
-    final enabled = (_wallpaperCfg['enabled'] as bool?) ?? false;
-    final mode = (_wallpaperCfg['mode'] as String?) ?? 'shuffle';
-    final source = (_wallpaperCfg['source'] as String?) ?? 'gallery';
-    final galleryCount = ((_wallpaperCfg['galleryUris'] as List?) ?? []).length;
-    final folderCount = (_wallpaperCfg['folderImageCount'] as int?) ?? 0;
-
-    final subtitle = mode == 'day_wise'
-        ? 'Day-wise schedule (Mon–Sun)'
-        : source == 'folder'
-            ? 'Folder shuffle ($folderCount images)'
-            : 'Gallery shuffle ($galleryCount images)';
-
-    return DashboardCard(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WallpaperScreen())).then((_) => _loadAllData()),
-      borderColor: enabled ? c.teal.withValues(alpha: 0.45) : c.border,
-      child: Column(
-        children: [
-          Row(
-            children: [
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: (enabled ? c.teal : c.textSecondary).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
+                  color: c.plum.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.plum.withValues(alpha: 0.35)),
                 ),
-                child: Icon(Icons.wallpaper_rounded, color: enabled ? c.teal : c.textSecondary, size: 22),
+                child: Icon(Icons.wallpaper_rounded, color: c.plum, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Wallpaper Manager',
-                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    Text('${enabled ? "Active" : "Paused"} • $subtitle',
-                        style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                    Text(
+                      'Auto Wallpaper Engine',
+                      style: AppTheme.editorialDisplay(context, size: 17),
+                    ),
+                    Text(
+                      _wallpaperEnabled
+                          ? (_wallpaperMode == 'day_wise'
+                              ? 'Active • Day-wise Mon–Sun'
+                              : (_wallpaperSource == 'folder'
+                                  ? 'Active • Folder shuffle ($_wallpaperCount images)'
+                                  : 'Active • Gallery shuffle ($_wallpaperCount images)'))
+                          : 'Rotation paused — configure Home or Lock screens',
+                      style: TextStyle(fontSize: 12, color: _wallpaperEnabled ? c.plum : c.textSecondary),
+                    ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: c.textSecondary),
             ],
           ),
           const SizedBox(height: 12),
@@ -321,33 +703,88 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBinding
               Expanded(
                 child: OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: c.mint,
-                    side: BorderSide(color: c.mint.withValues(alpha: 0.4)),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    foregroundColor: c.ink,
+                    side: BorderSide(color: c.rule),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
                   ),
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-                  label: const Text('Shuffle Now', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                   onPressed: () async {
-                    await SmartModeController.recordToolUsage('Wallpaper');
                     final ok = await NativeBridge.applyWallpaperNow();
+                    await SmartModeController.recordToolUsage('Wallpaper Shuffle');
                     if (mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(ok ? 'Wallpaper updated.' : 'Add images or a folder in Wallpaper Manager first.')),
+                        SnackBar(content: Text(ok ? 'Wallpaper updated.' : 'Add images first.')),
                       );
+                    }
+                  },
+                  icon: const Icon(Icons.shuffle_rounded, size: 17),
+                  label: const Text('Shuffle Now', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: c.plum,
+                    foregroundColor: isLight ? Colors.white : const Color(0xFF1A1228),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                  ),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const WallpaperScreen()),
+                  ).then((_) => _loadToolsState()),
+                  icon: const Icon(Icons.tune_rounded, size: 17),
+                  label: const Text('Configure', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: c.rule),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: Icon(Icons.brightness_4_outlined, color: c.plum, size: 20),
+            title: Text(
+              'Extra Dim Screen Filter',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+            ),
+            subtitle: Text(
+              _extraDimEnabled
+                  ? 'Attenuation at ${(_extraDimOpacity * 100).round()}% for dark rooms'
+                  : 'Lower display output below Android hardware floor',
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+            ),
+            value: _extraDimEnabled,
+            onChanged: (v) async {
+              setState(() => _extraDimEnabled = v);
+              await NativeBridge.setExtraDim(enable: v, opacity: _extraDimOpacity);
+              await SmartModeController.recordToolUsage('Extra Dim');
+            },
+          ),
+          Row(
+            children: [
+              Text('Filter Strength', style: TextStyle(fontSize: 12, color: c.textSecondary)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Slider(
+                  value: _extraDimOpacity.clamp(0.1, 0.7),
+                  min: 0.1,
+                  max: 0.7,
+                  divisions: 12,
+                  activeColor: c.plum,
+                  onChanged: (v) => setState(() => _extraDimOpacity = v),
+                  onChangeEnd: (v) {
+                    if (_extraDimEnabled) {
+                      NativeBridge.setExtraDim(enable: true, opacity: v);
                     }
                   },
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.tonal(
-                  style: FilledButton.styleFrom(
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WallpaperScreen()))
-                      .then((_) => _loadAllData()),
-                  child: const Text('Configure', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                ),
+              Text(
+                '${(_extraDimOpacity * 100).round()}%',
+                style: AppTheme.monoReadout(context, size: 12, weight: FontWeight.w700, color: c.plum),
               ),
             ],
           ),
@@ -356,55 +793,64 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBinding
     );
   }
 
-  Widget _buildQuickUtilitiesCard(ModeMintColors c) {
-    return DashboardCard(
+  Widget _buildDiagnosticsAndMotionSection(ModeMintColors c) {
+    final totalRam = ((_diag['ramTotalMb'] ?? _diag['totalRamMb']) as num?)?.toInt() ?? 0;
+    final availRam = ((_diag['ramAvailMb'] ?? _diag['availRamMb']) as num?)?.toInt() ?? 0;
+    final usedRam = (_diag['ramUsedMb'] as num?)?.toInt() ?? (totalRam - availRam).clamp(0, totalRam);
+    final ramPct = (((_diag['ramPercent'] ?? _diag['ramUsedPercent']) as num?) ?? 0) / 100.0;
+    final totalStorage = _diag['storageTotalGb'] ?? _diag['totalStorageGb'] ?? '0';
+    final freeStorage = _diag['storageFreeGb'] ?? _diag['freeStorageGb'] ?? '0';
+    final storagePct = (((_diag['storagePercent'] ?? _diag['storageUsedPercent']) as num?) ?? 0) / 100.0;
+
+    return StudioSheet(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Quick Utilities', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: QuickActionButton(
-                  icon: _isTorchOn ? Icons.flashlight_on_rounded : Icons.flashlight_off_rounded,
-                  label: _isTorchOn ? 'Torch ON' : 'Torch OFF',
-                  accentColor: c.warning,
-                  isActive: _isTorchOn,
-                  onTap: () async {
-                    await SmartModeController.recordToolUsage('Flashlight');
-                    final res = await NativeBridge.toggleTorch(!_isTorchOn);
-                    setState(() => _isTorchOn = res);
-                  },
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: QuickActionButton(
-                  icon: Icons.coffee_rounded,
-                  label: _isScreenAwake ? 'Awake ON' : 'Keep Awake',
-                  accentColor: c.mint,
-                  isActive: _isScreenAwake,
-                  onTap: () async {
-                    await SmartModeController.recordToolUsage('Keep Awake');
-                    final next = !_isScreenAwake;
-                    await NativeBridge.setKeepScreenOn(next);
-                    setState(() => _isScreenAwake = next);
-                  },
-                ),
-              ),
-            ],
+          _metricRow(
+            c,
+            label: 'RAM Memory',
+            value: '$usedRam / $totalRam MB',
+            progress: ramPct.clamp(0.0, 1.0),
+            color: c.cobalt,
           ),
           const SizedBox(height: 12),
+          _metricRow(
+            c,
+            label: 'Internal Storage',
+            value: '$freeStorage GB free of $totalStorage GB',
+            progress: storagePct.clamp(0.0, 1.0),
+            color: c.sage,
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: c.rule),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _specPill(c, 'MODEL', '${_diag['brand'] ?? ''} ${_diag['model'] ?? 'Android'}'.trim()),
+              _specPill(c, 'OS', 'Android ${_diag['androidVersion'] ?? ''}'),
+              _specPill(c, 'DISPLAY', '${_diag['refreshRate'] ?? 60} Hz'),
+              _specPill(c, 'UPTIME', '${_diag['uptime'] ?? '--'}'),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Divider(height: 1, color: c.rule),
+          const SizedBox(height: 12),
+          Text('DOUBLE-SHAKE GESTURE', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(color: c.surfaceElevated, borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
+            ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _ringerChip(c, 'Normal', Icons.notifications_active_rounded, 2),
-                _ringerChip(c, 'Vibrate', Icons.vibration_rounded, 1),
-                _ringerChip(c, 'Silent', Icons.notifications_off_rounded, 0),
+                _shakeKey(c, 'none', 'Off'),
+                _shakeKey(c, 'torch', 'Flashlight'),
+                _shakeKey(c, 'lock', 'Lock Screen'),
               ],
             ),
           ),
@@ -413,298 +859,76 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBinding
     );
   }
 
-  Widget _ringerChip(ModeMintColors c, String label, IconData icon, int mode) {
-    final selected = _ringerMode == mode;
-    return GestureDetector(
-      onTap: () async {
-        final ok = await NativeBridge.setRingerMode(mode);
-        if (ok) {
-          await SmartModeController.recordToolUsage('Ringer: $label');
-          setState(() => _ringerMode = mode);
-        } else if (mounted && mode == 0) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Text('Grant Do Not Disturb access for Silent mode'),
-              action: SnackBarAction(
-                label: 'Permissions',
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
-                ),
-              ),
-            ),
-          );
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? c.mint.withValues(alpha: 0.16) : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          border: selected ? Border.all(color: c.mint) : null,
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 15, color: selected ? c.mint : c.textSecondary),
-            const SizedBox(width: 6),
-            Text(
+  Widget _shakeKey(ModeMintColors c, String key, String label) {
+    final selected = _shakeAction == key;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () async {
+          setState(() => _shakeAction = key);
+          await NativeBridge.setShakeAction(key);
+          await SmartModeController.recordToolUsage('Shake Gesture');
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: selected ? c.surface : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+            border: selected ? Border.all(color: c.rule) : null,
+          ),
+          child: Center(
+            child: Text(
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? c.mint : c.textSecondary,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? c.cobalt : c.textSecondary,
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildExtraDimCard(ModeMintColors c) {
-    return DashboardCard(
-      borderColor: _extraDimEnabled ? c.teal.withValues(alpha: 0.45) : c.border,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.nightlight_round, color: c.teal, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Extra Dim Filter',
-                        style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    Text('Auto-disables inside payment apps for security',
-                        style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
-                  ],
-                ),
-              ),
-              Switch(
-                value: _extraDimEnabled,
-                onChanged: (v) async {
-                  await SmartModeController.recordToolUsage('Extra Dim');
-                  setState(() => _extraDimEnabled = v);
-                  await NativeBridge.setExtraDim(enable: v, opacity: _extraDimOpacity);
-                },
-              ),
-            ],
-          ),
-          if (_extraDimEnabled) ...[
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Dim Intensity', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
-                Text('${(_extraDimOpacity * 100).toInt()}%',
-                    style: TextStyle(fontWeight: FontWeight.w700, color: c.teal)),
-              ],
-            ),
-            Slider(
-              value: _extraDimOpacity.clamp(0.10, 0.70),
-              min: 0.10,
-              max: 0.70,
-              divisions: 12,
-              onChanged: (v) async {
-                setState(() => _extraDimOpacity = v);
-                await NativeBridge.setExtraDim(enable: true, opacity: v);
-              },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMultiStreamVolumeCard(ModeMintColors c) {
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.tune_rounded, color: c.mint, size: 20),
-              const SizedBox(width: 8),
-              Text('Volume Channels',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _volumeRow(c, 'Media', Icons.music_note_rounded, 'media', c.mint),
-          _volumeRow(c, 'Ring', Icons.notifications_active_rounded, 'ring', c.teal),
-          _volumeRow(c, 'Alarm', Icons.alarm_rounded, 'alarm', c.warning),
-          _volumeRow(c, 'Alerts', Icons.chat_bubble_outline_rounded, 'notification', c.teal),
-        ],
-      ),
-    );
-  }
-
-  Widget _volumeRow(ModeMintColors c, String label, IconData icon, String key, Color color) {
-    final data = (_volumes[key] as Map?) ?? {};
-    final current = (data['current'] as int?) ?? 5;
-    final max = (data['max'] as int?) ?? 15;
-    final isMuted = (data['isMuted'] as bool?) ?? false;
-
-    return Row(
-      children: [
-        Icon(icon, color: isMuted ? c.textMuted : color, size: 18),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 56,
-          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
-        ),
-        Expanded(
-          child: Slider(
-            value: current.toDouble().clamp(0.0, max.toDouble()),
-            min: 0,
-            max: max.toDouble(),
-            divisions: max > 0 ? max : 15,
-            activeColor: color,
-            onChanged: (v) => _setStreamVolume(key, v.toInt()),
-          ),
-        ),
-        SizedBox(
-          width: 28,
-          child: Text(
-            isMuted ? '0' : '$current',
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: isMuted ? c.danger : c.textPrimary,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMotionGesturesCard(ModeMintColors c) {
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.vibration_rounded, color: c.warning, size: 20),
-              const SizedBox(width: 8),
-              Text('Double-Shake Gesture',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              _shakeChip(c, 'Off', 'none', Icons.block_rounded),
-              const SizedBox(width: 8),
-              _shakeChip(c, 'Torch', 'torch', Icons.flashlight_on_rounded),
-              const SizedBox(width: 8),
-              _shakeChip(c, 'Lock', 'lock', Icons.screen_lock_portrait_rounded),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _shakeChip(ModeMintColors c, String label, String action, IconData icon) {
-    final selected = _shakeAction == action;
-    return Expanded(
-      child: InkWell(
-        onTap: () async {
-          setState(() => _shakeAction = action);
-          await NativeBridge.setShakeAction(action);
-        },
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? c.warning.withValues(alpha: 0.16) : c.surfaceElevated,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: selected ? c.warning : c.border),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, size: 18, color: selected ? c.warning : c.textSecondary),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? c.warning : c.textPrimary,
-                ),
-              ),
-            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildDeviceDiagnosticsCard(ModeMintColors c) {
-    final ramUsed = (_diagnostics['ramUsedMb'] as int?) ?? 0;
-    final ramTotal = (_diagnostics['ramTotalMb'] as int?) ?? 4000;
-    final ramPercent = (_diagnostics['ramPercent'] as int?) ?? 0;
-    final storageUsed = (_diagnostics['storageUsedGb'] as String?) ?? '0';
-    final storageTotal = (_diagnostics['storageTotalGb'] as String?) ?? '0';
-    final storagePercent = (_diagnostics['storagePercent'] as int?) ?? 0;
-    final model = (_diagnostics['model'] as String?) ?? 'Android';
-    final brand = (_diagnostics['brand'] as String?) ?? '';
-    final osVer = (_diagnostics['androidVersion'] as String?) ?? '';
-    final refreshRate = (_diagnostics['refreshRate'] as int?) ?? 60;
-    final uptime = (_diagnostics['uptime'] as String?) ?? '0h 0m';
-
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.memory_rounded, color: c.mint, size: 20),
-              const SizedBox(width: 8),
-              Text('Device Diagnostics',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-              const Spacer(),
-              Text('Android $osVer', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: c.mint)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          _metricBar(c, 'RAM', '$ramUsed / $ramTotal MB ($ramPercent%)', ramPercent / 100.0, c.mint),
-          const SizedBox(height: 12),
-          _metricBar(c, 'Storage', '$storageUsed / $storageTotal GB ($storagePercent%)', storagePercent / 100.0, c.teal),
-          const SizedBox(height: 14),
-          Text('$brand $model • $refreshRate Hz • Uptime $uptime',
-              style: TextStyle(fontSize: 12, color: c.textSecondary)),
-        ],
-      ),
-    );
-  }
-
-  Widget _metricBar(ModeMintColors c, String title, String value, double pct, Color color) {
+  Widget _metricRow(
+    ModeMintColors c, {
+    required String label,
+    required String value,
+    required double progress,
+    required Color color,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(title, style: TextStyle(fontSize: 12, color: c.textSecondary)),
-            Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.textPrimary)),
+            Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c.ink)),
+            Text(value, style: AppTheme.monoReadout(context, size: 11.5, color: c.textSecondary)),
           ],
         ),
         const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(5),
-          child: LinearProgressIndicator(
-            value: pct.clamp(0.0, 1.0),
-            minHeight: 6,
-            backgroundColor: c.surfaceElevated,
-            color: color,
-          ),
-        ),
+        StudioMeterBar(progress: progress, color: color, height: 6),
       ],
+    );
+  }
+
+  Widget _specPill(ModeMintColors c, String k, String v) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: c.well,
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: c.rule),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(k, style: AppTheme.studioLabel(context, size: 9, color: c.textMuted)),
+          const SizedBox(height: 1),
+          Text(v, style: AppTheme.monoReadout(context, size: 11.5, weight: FontWeight.w700, color: c.ink)),
+        ],
+      ),
     );
   }
 }

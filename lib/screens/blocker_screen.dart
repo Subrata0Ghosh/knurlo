@@ -328,22 +328,30 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
     if (_isLoading) {
-      final spinner = Center(child: CircularProgressIndicator(color: c.mint));
+      final spinner = Center(child: CircularProgressIndicator(color: c.sage));
       return widget.embedded ? spinner : Scaffold(body: spinner);
     }
 
     final body = RefreshIndicator(
       onRefresh: _loadAll,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 36),
         children: [
           if (!_a11yGranted) _buildAccessibilityWarning(),
+          StudioSectionLabel(index: '01', title: 'Strict Lock & Guard', accentColor: c.crimson),
+          const SizedBox(height: 8),
           _buildStrictLockCard(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
+          StudioSectionLabel(index: '02', title: 'Short-Video Guard', accentColor: c.plum),
+          const SizedBox(height: 8),
           _buildShortsGuardCard(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
+          StudioSectionLabel(index: '03', title: 'Website Blocker', accentColor: c.cobalt),
+          const SizedBox(height: 8),
           _buildWebsiteBlockerCard(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
+          StudioSectionLabel(index: '04', title: 'App Schedules', accentColor: c.sage),
+          const SizedBox(height: 8),
           _buildAppBlockerCard(),
         ],
       ),
@@ -354,6 +362,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
     return Scaffold(
       appBar: ModeMintAppBar(
         title: 'App & Shorts Blocker',
+        subtitle: 'Domain filters, shorts caps & strict schedules',
+        accentIndicator: c.sage,
         actions: [
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: c.textSecondary),
@@ -371,7 +381,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
       child: PermissionStatusCard(
         title: 'Accessibility Service Needed',
         dependentFeature: 'Short-Video Guard & Scheduled App Blocker',
-        reason: 'Grant Accessibility permission so Azovyn can enforce your app schedules, website blocker, and short-video limits in the background.',
+        reason:
+            'Grant Accessibility permission so ${AppBranding.appName} can enforce your app schedules, website blocker, and short-video limits in the background.',
         isGranted: false,
         onAction: () => Navigator.push(
           context,
@@ -384,9 +395,11 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
   Widget _buildStrictLockCard() {
     final c = AppTheme.of(context);
     final selectedLabel = _formatCountdown(_selectedLockMinutes * 60);
+    final accent = _strictLockActive ? c.crimson : c.ochre;
 
-    return DashboardCard(
-      borderColor: (_strictLockActive ? c.danger : c.warning).withValues(alpha: 0.45),
+    return StudioSheet(
+      leftAccent: accent,
+      borderColor: accent.withValues(alpha: 0.45),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -395,13 +408,14 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: (_strictLockActive ? c.danger : c.warning).withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
+                  color: accent.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: accent.withValues(alpha: 0.35)),
                 ),
                 child: Icon(
                   _strictLockActive ? Icons.lock_rounded : Icons.lock_clock_rounded,
-                  color: _strictLockActive ? c.danger : c.warning,
-                  size: 22,
+                  color: accent,
+                  size: 20,
                 ),
               ),
               const SizedBox(width: 12),
@@ -413,15 +427,16 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                       _strictLockActive
                           ? 'Strict Focus Lock Active'
                           : 'Strict Focus Lock & Uninstall Guard',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                      style: AppTheme.editorialDisplay(context, size: 17.5),
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       _strictLockActive
                           ? 'Locked • ${_formatCountdown(_strictRemainingSeconds)} left until auto-unlock'
                           : 'Lock blockers, Settings changes & app uninstall for a chosen duration',
                       style: TextStyle(
                         fontSize: 12,
-                        color: _strictLockActive ? c.danger : c.textSecondary,
+                        color: _strictLockActive ? c.crimson : c.textSecondary,
                         fontWeight: _strictLockActive ? FontWeight.w600 : FontWeight.normal,
                       ),
                     ),
@@ -432,17 +447,17 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
-                    color: c.danger.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: c.danger.withValues(alpha: 0.4)),
+                    color: c.crimson.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: c.crimson.withValues(alpha: 0.45)),
                   ),
                   child: Text(
                     _formatCountdown(_strictRemainingSeconds),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                      color: c.danger,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                    style: AppTheme.monoReadout(
+                      context,
+                      size: 12,
+                      weight: FontWeight.w700,
+                      color: c.crimson,
                     ),
                   ),
                 ),
@@ -450,11 +465,11 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           ),
           const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.all(11),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: c.surfaceElevated,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -463,17 +478,17 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                   _strictLockActive
                       ? 'While active, you cannot turn off enabled blockers, remove blocked sites/apps, shorten this timer, or uninstall ${AppBranding.appName}. Everything unlocks automatically when time completes.'
                       : 'Once locked, rules cannot be weakened or bypassed and ${AppBranding.appName} uninstall from Settings/Launcher is blocked until the period finishes. You can still add more apps or sites to block.',
-                  style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.35),
+                  style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.4),
                 ),
-                const SizedBox(height: 8),
+                Divider(height: 18, color: c.rule),
                 Row(
                   children: [
                     Icon(
-                      _deviceAdminActive ? Icons.verified_user_rounded : Icons.admin_panel_settings_outlined,
+                      _deviceAdminActive ? Icons.verified_user_outlined : Icons.admin_panel_settings_outlined,
                       size: 16,
-                      color: _deviceAdminActive ? c.mint : c.warning,
+                      color: _deviceAdminActive ? c.sage : c.ochre,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         _deviceAdminActive
@@ -482,19 +497,27 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: _deviceAdminActive ? c.mint : c.textPrimary,
+                          color: _deviceAdminActive ? c.sage : c.ink,
                         ),
                       ),
                     ),
                     if (!_deviceAdminActive)
-                      TextButton(
-                        onPressed: () async {
+                      InkWell(
+                        onTap: () async {
                           await NativeBridge.requestDeviceAdmin();
                           await _loadAll();
                         },
-                        child: Text(
-                          'Enable',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.teal),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          child: Text(
+                            'Enable',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: c.cobalt,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -504,35 +527,53 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           ),
           const SizedBox(height: 12),
           Text(
-            _strictLockActive ? 'Extend Lock Duration' : 'Lock Duration',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textSecondary),
+            _strictLockActive ? 'EXTEND LOCK DURATION' : 'LOCK DURATION',
+            style: AppTheme.studioLabel(context, size: 10, color: c.textMuted),
           ),
           const SizedBox(height: 8),
           Wrap(
-            spacing: 8,
-            runSpacing: 6,
+            spacing: 7,
+            runSpacing: 7,
             children: _lockDurations.map((entry) {
               final (mins, label) = entry;
               final selected = _selectedLockMinutes == mins;
-              return ChoiceChip(
-                label: Text(label),
-                selected: selected,
-                onSelected: (_) => setState(() => _selectedLockMinutes = mins),
+              return GestureDetector(
+                onTap: () => setState(() => _selectedLockMinutes = mins),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: selected ? c.crimson.withValues(alpha: 0.14) : c.well,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: selected ? c.crimson : c.rule),
+                  ),
+                  child: Text(
+                    label,
+                    style: AppTheme.monoReadout(
+                      context,
+                      size: 12,
+                      weight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? c.crimson : c.ink,
+                    ),
+                  ),
+                ),
               );
             }).toList(),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
               style: FilledButton.styleFrom(
-                backgroundColor: _strictLockActive ? c.surfaceElevated : c.danger,
-                foregroundColor: _strictLockActive ? c.textPrimary : Colors.white,
+                backgroundColor: _strictLockActive ? c.well : c.crimson,
+                foregroundColor: _strictLockActive ? c.ink : Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 13),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                  side: _strictLockActive ? BorderSide(color: c.rule) : BorderSide.none,
+                ),
               ),
               onPressed: _activateStrictLockFlow,
-              icon: Icon(_strictLockActive ? Icons.more_time_rounded : Icons.lock_outline_rounded, size: 19),
+              icon: Icon(_strictLockActive ? Icons.more_time_rounded : Icons.lock_outline_rounded, size: 18),
               label: Text(
                 _strictLockActive ? 'Extend Lock to $selectedLabel' : 'Activate Strict Lock ($selectedLabel)',
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
@@ -548,12 +589,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
     final c = AppTheme.of(context);
     final pct = _shortsDailyLimit > 0 ? (_shortsCountToday / _shortsDailyLimit).clamp(0.0, 1.0) : 0.0;
     final limitReached = _shortsMode == 'limit' && _shortsCountToday >= _shortsDailyLimit;
-    final ringProgress = _shortsMode == 'off'
-        ? 0.0
-        : (_shortsMode == 'block' ? 1.0 : pct);
-    final ringColors = _shortsMode == 'block' || limitReached
-        ? [c.warning, c.danger]
-        : [c.mint, c.teal, c.violet];
+    final ringProgress = _shortsMode == 'off' ? 0.0 : (_shortsMode == 'block' ? 1.0 : pct);
+    final gaugeColor = (_shortsMode == 'block' || limitReached) ? c.crimson : c.plum;
     final centerPrimary = _shortsMode == 'off'
         ? 'OFF'
         : (_shortsMode == 'block' ? 'BLOCKED' : '$_shortsCountToday / $_shortsDailyLimit');
@@ -561,10 +598,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
         ? 'shorts guard'
         : (_shortsMode == 'block' ? 'study-safe' : 'shorts today');
 
-    return DashboardCard(
-      borderColor: _shortsMode != 'off'
-          ? (limitReached ? c.danger : c.teal).withValues(alpha: 0.45)
-          : c.border,
+    return StudioSheet(
+      borderColor: _shortsMode != 'off' ? gaugeColor.withValues(alpha: 0.45) : c.rule,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -573,10 +608,11 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: c.violet.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
+                  color: c.plum.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.plum.withValues(alpha: 0.35)),
                 ),
-                child: Icon(Icons.play_disabled_rounded, color: c.violet, size: 22),
+                child: Icon(Icons.play_disabled_rounded, color: c.plum, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -585,7 +621,7 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                   children: [
                     Text(
                       'Short-Video & Reels Guard',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                      style: AppTheme.editorialDisplay(context, size: 17.5),
                     ),
                     Text(
                       'Block only Shorts/Reels across apps • Keeps YouTube study videos open',
@@ -601,83 +637,128 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (_shortsMode == 'limit')
-                IconButton.filledTonal(
-                  tooltip: 'Decrease limit',
-                  style: IconButton.styleFrom(
-                    backgroundColor: c.surfaceElevated,
-                    foregroundColor: c.textSecondary,
-                  ),
-                  onPressed: _shortsDailyLimit > 1
+                InkWell(
+                  onTap: _shortsDailyLimit > 1
                       ? () async {
                           setState(() => _shortsDailyLimit -= 1);
                           await _saveShorts();
                         }
                       : null,
-                  icon: const Icon(Icons.chevron_left_rounded),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: c.well,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.rule),
+                    ),
+                    child: Icon(
+                      Icons.chevron_left_rounded,
+                      color: _shortsDailyLimit > 1 ? c.ink : c.textMuted,
+                    ),
+                  ),
                 ),
               if (_shortsMode == 'limit') const SizedBox(width: 10),
-              GradientRingProgress(
-                size: 164,
+              StudioTickDial(
+                size: 162,
                 progress: ringProgress,
-                strokeWidth: 10,
-                colors: ringColors,
+                activeColor: gaugeColor,
+                pointerColor: c.signal,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       centerPrimary,
-                      style: TextStyle(
-                        fontSize: _shortsMode == 'block' ? 19 : 24,
-                        fontWeight: FontWeight.w800,
-                        color: limitReached ? c.danger : c.textPrimary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                      style: AppTheme.monoReadout(
+                        context,
+                        size: _shortsMode == 'block' ? 18 : 23,
+                        weight: FontWeight.w700,
+                        color: limitReached ? c.crimson : c.ink,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       centerSecondary,
-                      style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+                      style: TextStyle(fontSize: 11, color: c.textSecondary, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
               ),
               if (_shortsMode == 'limit') const SizedBox(width: 10),
               if (_shortsMode == 'limit')
-                IconButton.filledTonal(
-                  tooltip: 'Increase limit',
-                  style: IconButton.styleFrom(
-                    backgroundColor: c.surfaceElevated,
-                    foregroundColor: c.textSecondary,
-                  ),
-                  onPressed: _shortsDailyLimit < 50
+                InkWell(
+                  onTap: _shortsDailyLimit < 50
                       ? () async {
                           setState(() => _shortsDailyLimit += 1);
                           await _saveShorts();
                         }
                       : null,
-                  icon: const Icon(Icons.chevron_right_rounded),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: c.well,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: c.rule),
+                    ),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      color: _shortsDailyLimit < 50 ? c.ink : c.textMuted,
+                    ),
+                  ),
                 ),
             ],
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'off', label: Text('Off')),
-                ButtonSegment(value: 'block', label: Text('Block All')),
-                ButtonSegment(value: 'limit', label: Text('Daily Limit')),
-              ],
-              selected: {_shortsMode},
-              onSelectionChanged: (sel) async {
-                final next = sel.first;
-                if (_strictLockActive && _shortsMode != 'off' && next == 'off') {
-                  _showLockedNotice();
-                  return;
-                }
-                setState(() => _shortsMode = next);
-                await _saveShorts();
-              },
+          // Studio 3-option segmented mode rail
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
+            ),
+            child: Row(
+              children: const [
+                ('off', 'Off'),
+                ('block', 'Block All'),
+                ('limit', 'Daily Limit'),
+              ].map((entry) {
+                final (modeKey, label) = entry;
+                final selected = _shortsMode == modeKey;
+                return Expanded(
+                  child: GestureDetector(
+                    onTap: () async {
+                      if (_strictLockActive && _shortsMode != 'off' && modeKey == 'off') {
+                        _showLockedNotice();
+                        return;
+                      }
+                      setState(() => _shortsMode = modeKey);
+                      await _saveShorts();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: selected ? c.surface : Colors.transparent,
+                        borderRadius: BorderRadius.circular(7),
+                        border: selected ? Border.all(color: c.rule) : null,
+                      ),
+                      child: Center(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                            color: selected ? (modeKey == 'off' ? c.ink : c.plum) : c.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
             ),
           ),
           if (_shortsMode == 'block') ...[
@@ -685,18 +766,18 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: c.mint.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: c.mint.withValues(alpha: 0.35)),
+                color: c.sage.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.sage.withValues(alpha: 0.35)),
               ),
               child: Row(
                 children: [
-                  Icon(Icons.school_rounded, color: c.mint, size: 18),
+                  Icon(Icons.school_outlined, color: c.sage, size: 18),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Guard Active: Blocks ONLY short-video feeds (Shorts/Reels). Long YouTube study lectures & Instagram DMs stay usable.',
-                      style: TextStyle(fontSize: 12, color: c.textPrimary, height: 1.35),
+                      style: TextStyle(fontSize: 12, color: c.ink, height: 1.35),
                     ),
                   ),
                 ],
@@ -704,16 +785,17 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             ),
           ],
           if (_shortsMode == 'limit') ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
                   'Today: $_shortsCountToday / $_shortsDailyLimit Shorts',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: limitReached ? c.danger : c.textPrimary,
+                  style: AppTheme.monoReadout(
+                    context,
+                    size: 13,
+                    weight: FontWeight.w700,
+                    color: limitReached ? c.crimson : c.ink,
                   ),
                 ),
                 InkWell(
@@ -721,17 +803,19 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                     await NativeBridge.resetShortsToday();
                     setState(() => _shortsCountToday = 0);
                   },
-                  child: Text('Reset today', style: TextStyle(fontSize: 12, color: c.mint, fontWeight: FontWeight.w600)),
+                  child: Text('Reset today', style: TextStyle(fontSize: 12, color: c.plum, fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Max Shorts / day:', style: TextStyle(fontSize: 13, color: c.textSecondary)),
-                Text('$_shortsDailyLimit videos',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.danger)),
+                Text('Max Shorts / day:', style: TextStyle(fontSize: 12.5, color: c.textSecondary)),
+                Text(
+                  '$_shortsDailyLimit videos',
+                  style: AppTheme.monoReadout(context, size: 13, weight: FontWeight.w700, color: c.crimson),
+                ),
               ],
             ),
             Slider(
@@ -739,21 +823,36 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               min: 1,
               max: 50,
               divisions: 49,
-              activeColor: c.danger,
+              activeColor: c.crimson,
               onChanged: (v) => setState(() => _shortsDailyLimit = v.toInt()),
               onChangeEnd: (_) => _saveShorts(),
             ),
             Wrap(
-              spacing: 8,
+              spacing: 7,
               children: [3, 5, 10, 15, 25].map((preset) {
                 final selected = _shortsDailyLimit == preset;
-                return ChoiceChip(
-                  label: Text('$preset'),
-                  selected: selected,
-                  onSelected: (_) async {
+                return GestureDetector(
+                  onTap: () async {
                     setState(() => _shortsDailyLimit = preset);
                     await _saveShorts();
                   },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: selected ? c.plum.withValues(alpha: 0.14) : c.well,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: selected ? c.plum : c.rule),
+                    ),
+                    child: Text(
+                      '$preset',
+                      style: AppTheme.monoReadout(
+                        context,
+                        size: 12,
+                        weight: FontWeight.w700,
+                        color: selected ? c.plum : c.ink,
+                      ),
+                    ),
+                  ),
                 );
               }).toList(),
             ),
@@ -763,19 +862,19 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: c.danger.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: c.danger.withValues(alpha: 0.45)),
+                  color: c.crimson.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.crimson.withValues(alpha: 0.4)),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.shield_rounded, color: c.danger, size: 18),
+                    Icon(Icons.shield_outlined, color: c.crimson, size: 18),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Guard Active: Daily Short-Video Limit Reached',
                         style: TextStyle(
-                          color: c.danger,
+                          color: c.crimson,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
                         ),
@@ -788,18 +887,22 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           ],
           if (_shortsMode != 'off') ...[
             const SizedBox(height: 16),
-            const Divider(),
+            Divider(height: 1, color: c.rule),
             const SizedBox(height: 10),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Block Lists',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                TextButton.icon(
-                  onPressed: _pickCustomShortApps,
-                  icon: Icon(Icons.add_rounded, size: 16, color: c.mint),
-                  label: Text('Custom (${_customShortApps.length})',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.mint)),
+                Text('TARGET FEEDS', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
+                InkWell(
+                  onTap: _pickCustomShortApps,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    child: Text(
+                      '+ Custom (${_customShortApps.length})',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.plum),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -807,13 +910,13 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               decoration: BoxDecoration(
-                color: c.surfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: c.border),
+                color: c.well,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: c.rule),
               ),
               child: Column(
                 children: [
-                  _shortTargetRow(c, Icons.play_circle_filled_rounded, c.danger, 'YouTube Shorts', _ytShorts, (v) async {
+                  _shortTargetRow(c, Icons.play_circle_filled_rounded, c.crimson, 'YouTube Shorts', _ytShorts, (v) async {
                     if (!v && _strictLockActive) {
                       _showLockedNotice();
                       return;
@@ -821,8 +924,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                     setState(() => _ytShorts = v);
                     await _saveShorts();
                   }),
-                  const Divider(height: 4),
-                  _shortTargetRow(c, Icons.camera_alt_rounded, c.violet, 'Instagram Reels', _igReels, (v) async {
+                  Divider(height: 4, color: c.rule),
+                  _shortTargetRow(c, Icons.camera_alt_outlined, c.plum, 'Instagram Reels', _igReels, (v) async {
                     if (!v && _strictLockActive) {
                       _showLockedNotice();
                       return;
@@ -830,8 +933,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                     setState(() => _igReels = v);
                     await _saveShorts();
                   }),
-                  const Divider(height: 4),
-                  _shortTargetRow(c, Icons.smart_display_rounded, c.teal, 'FB Reels', _fbReels, (v) async {
+                  Divider(height: 4, color: c.rule),
+                  _shortTargetRow(c, Icons.smart_display_outlined, c.cobalt, 'FB Reels', _fbReels, (v) async {
                     if (!v && _strictLockActive) {
                       _showLockedNotice();
                       return;
@@ -839,8 +942,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                     setState(() => _fbReels = v);
                     await _saveShorts();
                   }),
-                  const Divider(height: 4),
-                  _shortTargetRow(c, Icons.flash_on_rounded, c.warning, 'Snapchat Spotlight', _snapSpotlight, (v) async {
+                  Divider(height: 4, color: c.rule),
+                  _shortTargetRow(c, Icons.flash_on_rounded, c.ochre, 'Snapchat Spotlight', _snapSpotlight, (v) async {
                     if (!v && _strictLockActive) {
                       _showLockedNotice();
                       return;
@@ -848,8 +951,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                     setState(() => _snapSpotlight = v);
                     await _saveShorts();
                   }),
-                  const Divider(height: 4),
-                  _shortTargetRow(c, Icons.music_video_rounded, c.mint, 'TikTok / Moj / Josh', _dedicatedShortApps, (v) async {
+                  Divider(height: 4, color: c.rule),
+                  _shortTargetRow(c, Icons.music_video_outlined, c.sage, 'TikTok / Moj / Josh', _dedicatedShortApps, (v) async {
                     if (!v && _strictLockActive) {
                       _showLockedNotice();
                       return;
@@ -868,11 +971,12 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
 
   Widget _buildWebsiteBlockerCard() {
     final c = AppTheme.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
     final availableSuggestions =
         _suggestedSites.where((s) => !_blockedWebsites.contains(s)).toList();
 
-    return DashboardCard(
-      borderColor: _websiteBlockerEnabled ? c.teal.withValues(alpha: 0.45) : c.border,
+    return StudioSheet(
+      borderColor: _websiteBlockerEnabled ? c.cobalt.withValues(alpha: 0.45) : c.rule,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -881,10 +985,11 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: c.teal.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(12),
+                  color: c.cobalt.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.cobalt.withValues(alpha: 0.35)),
                 ),
-                child: Icon(Icons.public_off_rounded, color: c.teal, size: 22),
+                child: Icon(Icons.public_off_rounded, color: c.cobalt, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -893,7 +998,7 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                   children: [
                     Text(
                       'Website Blocker',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                      style: AppTheme.editorialDisplay(context, size: 17.5),
                     ),
                     Text(
                       'Block only specific websites in mobile browsers',
@@ -923,33 +1028,33 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                   controller: _siteController,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.done,
-                  style: TextStyle(color: c.textPrimary, fontSize: 13.5),
+                  style: AppTheme.monoReadout(context, size: 13.5, color: c.ink),
                   decoration: InputDecoration(
                     hintText: 'e.g. instagram.com, x.com',
                     hintStyle: TextStyle(color: c.textMuted, fontSize: 13),
-                    prefixIcon: Icon(Icons.language_rounded, size: 18, color: c.teal),
+                    prefixIcon: Icon(Icons.language_rounded, size: 18, color: c.cobalt),
                     isDense: true,
                     filled: true,
-                    fillColor: c.surfaceElevated,
+                    fillColor: c.well,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: c.border),
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: c.rule),
                     ),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: c.border),
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(color: c.rule),
                     ),
                   ),
                   onSubmitted: _addWebsite,
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton.tonal(
+              FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: c.teal.withValues(alpha: 0.16),
-                  foregroundColor: c.teal,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  backgroundColor: c.cobalt,
+                  foregroundColor: isLight ? Colors.white : const Color(0xFF0A101D),
+                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 onPressed: () => _addWebsite(_siteController.text),
                 child: const Text('Add', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -960,17 +1065,18 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: c.surfaceElevated,
-              borderRadius: BorderRadius.circular(14),
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
             ),
             child: Row(
               children: [
-                Icon(Icons.schedule_rounded, color: c.mint, size: 18),
+                Icon(Icons.schedule_rounded, color: c.cobalt, size: 18),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Follow App Blocker time schedules (off = block 24/7)',
-                    style: TextStyle(fontSize: 12, color: c.textPrimary, fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 12, color: c.ink, fontWeight: FontWeight.w500),
                   ),
                 ),
                 Switch(
@@ -990,19 +1096,19 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           if (availableSuggestions.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
-              'Quick Add Specific Sites',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.textSecondary),
+              'QUICK ADD SPECIFIC SITES',
+              style: AppTheme.studioLabel(context, size: 10, color: c.textMuted),
             ),
             const SizedBox(height: 6),
             Wrap(
-              spacing: 8,
+              spacing: 7,
               runSpacing: 6,
               children: availableSuggestions.map((site) {
                 return ActionChip(
-                  avatar: Icon(Icons.add_rounded, size: 15, color: c.teal),
-                  label: Text(site, style: TextStyle(fontSize: 11.5, color: c.textPrimary)),
-                  backgroundColor: c.surfaceElevated,
-                  side: BorderSide(color: c.border),
+                  avatar: Icon(Icons.add_rounded, size: 15, color: c.cobalt),
+                  label: Text(site, style: AppTheme.monoReadout(context, size: 11.5, color: c.ink)),
+                  backgroundColor: c.well,
+                  side: BorderSide(color: c.rule),
                   onPressed: () => _addWebsite(site),
                 );
               }).toList(),
@@ -1011,7 +1117,7 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           const SizedBox(height: 12),
           Text(
             'Blocked Websites (${_blockedWebsites.length})',
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
           ),
           const SizedBox(height: 8),
           if (_blockedWebsites.isEmpty)
@@ -1026,10 +1132,10 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               runSpacing: 8,
               children: _blockedWebsites.map((site) {
                 return Chip(
-                  backgroundColor: c.surfaceElevated,
-                  side: BorderSide(color: _websiteBlockerEnabled ? c.teal.withValues(alpha: 0.45) : c.border),
-                  avatar: Icon(Icons.block_rounded, size: 16, color: c.danger),
-                  label: Text(site, style: TextStyle(fontSize: 12, color: c.textPrimary)),
+                  backgroundColor: c.well,
+                  side: BorderSide(color: _websiteBlockerEnabled ? c.cobalt.withValues(alpha: 0.45) : c.rule),
+                  avatar: Icon(Icons.block_rounded, size: 15, color: c.crimson),
+                  label: Text(site, style: AppTheme.monoReadout(context, size: 12, color: c.ink)),
                   deleteIcon: Icon(Icons.close_rounded, size: 15, color: c.textSecondary),
                   onDeleted: () async {
                     if (_strictLockActive) {
@@ -1049,6 +1155,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
 
   Widget _buildAppBlockerCard() {
     final c = AppTheme.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final onSage = isLight ? Colors.white : const Color(0xFF0E110E);
     final todayWeekday = DateTime.now().weekday;
     final scheduledDays = _schedules
         .where((s) => (s['enabled'] as bool?) ?? true)
@@ -1056,8 +1164,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
         .toSet();
     const dayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-    return DashboardCard(
-      borderColor: _blockerEnabled ? c.mint.withValues(alpha: 0.45) : c.border,
+    return StudioSheet(
+      borderColor: _blockerEnabled ? c.sage.withValues(alpha: 0.45) : c.rule,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1066,20 +1174,25 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               Container(
                 padding: const EdgeInsets.all(9),
                 decoration: BoxDecoration(
-                  color: c.mint.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
+                  color: c.sage.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.sage.withValues(alpha: 0.35)),
                 ),
-                child: Icon(Icons.app_blocking_rounded, color: c.mint, size: 22),
+                child: Icon(Icons.app_blocking_rounded, color: c.sage, size: 20),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Scheduled App Blocker',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary)),
-                    Text('Restrict selected apps during set time periods',
-                        style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                    Text(
+                      'Scheduled App Blocker',
+                      style: AppTheme.editorialDisplay(context, size: 17.5),
+                    ),
+                    Text(
+                      'Restrict selected apps during set time periods',
+                      style: TextStyle(fontSize: 12, color: c.textSecondary),
+                    ),
                   ],
                 ),
               ),
@@ -1097,12 +1210,13 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             ],
           ),
           const SizedBox(height: 14),
+          // Crisp Architectural Weekly Calendar Matrix (replaces gradient circles)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             decoration: BoxDecoration(
-              color: c.surfaceElevated,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: c.border),
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1114,28 +1228,24 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: isToday
-                        ? LinearGradient(colors: [c.mint, c.teal])
-                        : null,
+                    borderRadius: BorderRadius.circular(8),
                     color: isToday
-                        ? null
-                        : (hasSchedule ? c.teal.withValues(alpha: 0.16) : Colors.transparent),
+                        ? c.sage
+                        : (hasSchedule ? c.sage.withValues(alpha: 0.14) : Colors.transparent),
                     border: Border.all(
                       color: isToday
-                          ? c.mint
-                          : (hasSchedule ? c.teal.withValues(alpha: 0.4) : c.border),
+                          ? c.sage
+                          : (hasSchedule ? c.sage.withValues(alpha: 0.45) : c.rule),
                     ),
                   ),
                   child: Center(
                     child: Text(
                       dayLetters[i],
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: isToday
-                            ? const Color(0xFF062018)
-                            : (hasSchedule ? c.teal : c.textSecondary),
+                      style: AppTheme.monoReadout(
+                        context,
+                        size: 12,
+                        weight: FontWeight.w700,
+                        color: isToday ? onSage : (hasSchedule ? c.sage : c.textSecondary),
                       ),
                     ),
                   ),
@@ -1145,16 +1255,20 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           ),
           const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(color: c.surfaceElevated, borderRadius: BorderRadius.circular(14)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: c.well,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: c.rule),
+            ),
             child: Row(
               children: [
-                Icon(Icons.lock_clock_rounded, color: c.warning, size: 18),
+                Icon(Icons.lock_clock_rounded, color: c.ochre, size: 18),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Block selected apps right now (ignore schedule)',
-                    style: TextStyle(fontSize: 12.5, color: c.textPrimary, fontWeight: FontWeight.w500),
+                    style: TextStyle(fontSize: 12.5, color: c.ink, fontWeight: FontWeight.w500),
                   ),
                 ),
                 Switch(
@@ -1178,15 +1292,18 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Restricted Apps (${_blockedPackages.length})',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
-              FilledButton.tonalIcon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: c.mint.withValues(alpha: 0.16),
-                  foregroundColor: c.mint,
+              Text(
+                'Restricted Apps (${_blockedPackages.length})',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: c.sage,
+                  side: BorderSide(color: c.sage),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 ),
-                icon: const Icon(Icons.add_rounded, size: 18),
+                icon: const Icon(Icons.add_rounded, size: 17),
                 label: const Text('Select Apps', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                 onPressed: _pickBlockedApps,
               ),
@@ -1210,15 +1327,15 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                 final label = (info?['appName'] as String?) ?? pkg.split('.').last;
                 final bytes = _iconCache[pkg];
                 return Chip(
-                  backgroundColor: c.surfaceElevated,
-                  side: BorderSide(color: c.border),
+                  backgroundColor: c.well,
+                  side: BorderSide(color: c.rule),
                   avatar: bytes != null
                       ? ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(5),
                           child: Image.memory(bytes, width: 20, height: 20, fit: BoxFit.cover),
                         )
                       : Icon(Icons.apps_rounded, size: 16, color: c.textSecondary),
-                  label: Text(label, style: TextStyle(fontSize: 12, color: c.textPrimary)),
+                  label: Text(label, style: TextStyle(fontSize: 12, color: c.ink)),
                   deleteIcon: Icon(Icons.close_rounded, size: 15, color: c.textSecondary),
                   onDeleted: () async {
                     if (_strictLockActive) {
@@ -1231,18 +1348,18 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                 );
               }).toList(),
             ),
-          const SizedBox(height: 20),
-          const Divider(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          Divider(height: 1, color: c.rule),
+          const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Blocked Time Periods',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink)),
               TextButton.icon(
                 onPressed: () => _openScheduleEditor(),
-                icon: Icon(Icons.schedule_rounded, size: 17, color: c.mint),
-                label: Text('+ Add Period', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.mint)),
+                icon: Icon(Icons.schedule_rounded, size: 17, color: c.sage),
+                label: Text('+ Add Period', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.sage)),
               ),
             ],
           ),
@@ -1256,12 +1373,12 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             final days = (s['days'] as List?) ?? [1, 2, 3, 4, 5, 6, 7];
 
             return Container(
-              margin: const EdgeInsets.only(bottom: 10),
+              margin: const EdgeInsets.only(bottom: 8),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: c.surfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: enabled ? c.mint.withValues(alpha: 0.35) : c.border),
+                color: c.well,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: enabled ? c.sage.withValues(alpha: 0.4) : c.rule),
               ),
               child: Row(
                 children: [
@@ -1271,11 +1388,15 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text((s['name'] as String?) ?? 'Focus Block',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                          Text(
+                            (s['name'] as String?) ?? 'Focus Block',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+                          ),
                           const SizedBox(height: 2),
-                          Text('${_formatMinutes(start)} – ${_formatMinutes(end)} • ${_formatDays(days)}',
-                              style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                          Text(
+                            '${_formatMinutes(start)} – ${_formatMinutes(end)} • ${_formatDays(days)}',
+                            style: AppTheme.monoReadout(context, size: 11.5, color: c.textSecondary),
+                          ),
                         ],
                       ),
                     ),
@@ -1331,6 +1452,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
 
   Future<void> _openScheduleEditor({int? editIndex, Map<String, dynamic>? existing}) async {
     final c = AppTheme.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final onSage = isLight ? Colors.white : const Color(0xFF0E110E);
     final nameCtrl = TextEditingController(text: (existing?['name'] as String?) ?? 'Social Detox');
     int startMins = (existing?['startMinutes'] as num?)?.toInt() ?? 9 * 60;
     int endMins = (existing?['endMinutes'] as num?)?.toInt() ?? 17 * 60;
@@ -1342,7 +1465,10 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
       context: context,
       isScrollControlled: true,
       backgroundColor: c.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: c.rule),
+      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModal) => Padding(
           padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
@@ -1350,18 +1476,20 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(editIndex == null ? 'Add Blocked Time Period' : 'Edit Time Period',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: c.textPrimary)),
+              Text(
+                editIndex == null ? 'Add Blocked Time Period' : 'Edit Time Period',
+                style: AppTheme.editorialDisplay(ctx, size: 19),
+              ),
               const SizedBox(height: 14),
               TextField(
                 controller: nameCtrl,
-                style: TextStyle(color: c.textPrimary),
+                style: TextStyle(color: c.ink),
                 decoration: InputDecoration(
                   labelText: 'Schedule Label',
                   labelStyle: TextStyle(color: c.textSecondary),
                   filled: true,
-                  fillColor: c.surfaceElevated,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                  fillColor: c.well,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 ),
               ),
               const SizedBox(height: 14),
@@ -1399,7 +1527,7 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                 ],
               ),
               const SizedBox(height: 14),
-              Text('Active Days', style: TextStyle(fontSize: 13, color: c.textSecondary)),
+              Text('ACTIVE DAYS', style: AppTheme.studioLabel(ctx, size: 10, color: c.textMuted)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 6,
@@ -1424,17 +1552,22 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                       });
                     },
                     child: Container(
-                      width: 38,
-                      height: 38,
+                      width: 36,
+                      height: 36,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: active ? c.mint.withValues(alpha: 0.2) : c.surfaceElevated,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: active ? c.mint : c.border),
+                        color: active ? c.sage.withValues(alpha: 0.16) : c.well,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: active ? c.sage : c.rule),
                       ),
                       child: Text(
                         entry.value,
-                        style: TextStyle(fontWeight: FontWeight.w700, color: active ? c.mint : c.textSecondary),
+                        style: AppTheme.monoReadout(
+                          ctx,
+                          size: 12,
+                          weight: FontWeight.w700,
+                          color: active ? c.sage : c.textSecondary,
+                        ),
                       ),
                     ),
                   );
@@ -1445,10 +1578,10 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
                 width: double.infinity,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
-                    backgroundColor: c.mint,
-                    foregroundColor: const Color(0xFF062018),
+                    backgroundColor: c.sage,
+                    foregroundColor: onSage,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
                   ),
                   onPressed: () => Navigator.pop(ctx, true),
                   child: const Text('Save Schedule', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -1497,8 +1630,9 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
             width: 30,
             height: 30,
             decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(8),
+              color: iconColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: iconColor.withValues(alpha: 0.3)),
             ),
             child: Icon(icon, size: 16, color: iconColor),
           ),
@@ -1509,7 +1643,7 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: c.textPrimary,
+                color: c.ink,
               ),
             ),
           ),
@@ -1541,20 +1675,20 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: c.surfaceElevated,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: c.border),
+          color: c.well,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.rule),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label, style: TextStyle(fontSize: 11, color: c.textSecondary)),
             const SizedBox(height: 4),
-            Text(timeStr, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.textPrimary)),
+            Text(timeStr, style: AppTheme.monoReadout(context, size: 15, weight: FontWeight.w700, color: c.ink)),
           ],
         ),
       ),
