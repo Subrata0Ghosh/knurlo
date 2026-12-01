@@ -33,6 +33,8 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
   final int _dailyGoalMinutes = 120;
   bool _keepScreenAwake = true;
   bool _dndDuringFocus = false;
+  bool _strictLockDuringFocus = false;
+  bool _strictLockActive = false;
   int _previousRingerMode = 2;
   final int _shortBreakMinutes = 5;
   final int _longBreakMinutes = 15;
@@ -96,11 +98,17 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
             .toList();
       } catch (_) {}
     }
+    final strictCfg = await NativeBridge.getStrictLockConfig();
+    final strictActive = (strictCfg['isActive'] as bool?) ?? false;
     if (mounted) {
       setState(() {
         _completedSessions = prefs.getInt('focus_sessions_today') ?? 0;
         _totalFocusMinutesToday = prefs.getInt('focus_minutes_today') ?? 0;
         _sessionHistory = hist;
+        _strictLockActive = strictActive;
+        if (strictActive) {
+          _strictLockDuringFocus = true;
+        }
       });
     }
   }
@@ -146,6 +154,18 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     if (_dndDuringFocus && !_isBreakSession) {
       _previousRingerMode = await NativeBridge.getRingerMode();
       await NativeBridge.setRingerMode(0);
+    }
+    if (_strictLockDuringFocus && !_isBreakSession) {
+      final mins = (_totalSeconds / 60).ceil().clamp(1, 10080);
+      final res = await NativeBridge.activateStrictLock(
+        durationMinutes: mins,
+        blockUninstall: true,
+      );
+      if (mounted) {
+        setState(() {
+          _strictLockActive = (res['isActive'] as bool?) ?? true;
+        });
+      }
     }
     if (!mounted) return;
     setState(() => _isRunning = true);
@@ -402,21 +422,52 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
                       color: c.textPrimary,
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: c.surfaceElevated,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Text(
-                      _isRunning ? 'Active' : (_isBreakSession ? 'Break Ready' : 'Ready'),
-                      style: TextStyle(
-                        color: _isRunning ? c.mint : c.teal,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_strictLockActive) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: c.danger.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: c.danger.withValues(alpha: 0.45)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.lock_rounded, size: 11, color: c.danger),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Strict Lock',
+                                style: TextStyle(
+                                  color: c.danger,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: c.surfaceElevated,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: c.border),
+                        ),
+                        child: Text(
+                          _isRunning ? 'Active' : (_isBreakSession ? 'Break Ready' : 'Ready'),
+                          style: TextStyle(
+                            color: _isRunning ? c.mint : c.teal,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -602,6 +653,63 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
                 }
               }
               setState(() => _dndDuringFocus = v);
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        DashboardCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          borderColor: (_strictLockDuringFocus || _strictLockActive)
+              ? c.danger.withValues(alpha: 0.45)
+              : c.border,
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: c.danger.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.lock_clock_rounded, color: c.danger, size: 20),
+            ),
+            title: Text(
+              'Lock Rules & Uninstall Until Timer Ends',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary),
+            ),
+            subtitle: Text(
+              _strictLockActive
+                  ? 'Strict Lock active — locked until focus duration completes'
+                  : 'Blocks disabling rules or uninstalling ${AppBranding.appName} during this focus period',
+              style: TextStyle(fontSize: 11.5, color: _strictLockActive ? c.danger : c.textSecondary),
+            ),
+            value: _strictLockActive || _strictLockDuringFocus,
+            onChanged: (v) async {
+              if (!v && _strictLockActive) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Strict Lock is active and cannot be turned off until the period finishes.'),
+                  ),
+                );
+                return;
+              }
+              if (v) {
+                final perms = await NativeBridge.checkPermissions();
+                if (perms['accessibility'] != true && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Grant Accessibility access so Strict Lock can guard Settings & uninstalls.'),
+                      action: SnackBarAction(
+                        label: 'Permissions',
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+              }
+              setState(() => _strictLockDuringFocus = v);
             },
           ),
         ),

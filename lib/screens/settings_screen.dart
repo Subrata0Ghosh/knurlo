@@ -20,9 +20,12 @@ class SettingsScreen extends StatefulWidget {
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
   bool _chargingAlertEnabled = false;
   int _chargingTargetLevel = 90;
+  bool _quickNotificationEnabled = true;
+  bool _strictLockActive = false;
+  bool _deviceAdminActive = false;
   Map<String, bool> _padConfig = {
     'showLock': true,
     'showPower': true,
@@ -36,16 +39,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadSettings();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadSettings();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _loadSettings() async {
     final charging = await NativeBridge.getChargingAlertConfig();
     final pad = await NativeBridge.getControlPadConfig();
+    final strictCfg = await NativeBridge.getStrictLockConfig();
+    final quickNotif = await NativeBridge.getQuickNotificationEnabled();
     if (mounted) {
       setState(() {
         _chargingAlertEnabled = (charging['enabled'] as bool?) ?? false;
         _chargingTargetLevel = (charging['targetLevel'] as int?) ?? 90;
+        _quickNotificationEnabled = quickNotif;
+        _strictLockActive = (strictCfg['isActive'] as bool?) ?? false;
+        _deviceAdminActive = (strictCfg['deviceAdminActive'] as bool?) ?? false;
         _padConfig = pad;
         _loading = false;
       });
@@ -102,6 +124,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _importBackup() async {
+    if (_strictLockActive) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Backup restore is locked while Strict Focus Lock is active.'),
+          ),
+        );
+      }
+      return;
+    }
     final raw = await NativeBridge.importBackupJson();
     if (raw == null || raw.isEmpty) return;
 
@@ -252,12 +284,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 18),
 
-                const SectionHeader(title: 'Charging Notification'),
+                const SectionHeader(title: 'Notifications'),
                 const SizedBox(height: 10),
                 DashboardCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('Quick Controls Notification',
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textPrimary)),
+                        subtitle: Text(
+                          _quickNotificationEnabled
+                              ? 'Shows Vol -, Vol +, Lock, Power & Pay Safe in notification shade.'
+                              : 'Hidden — floating button uses Accessibility overlay silently.',
+                          style: TextStyle(fontSize: 12, color: c.textSecondary),
+                        ),
+                        value: _quickNotificationEnabled,
+                        onChanged: (v) async {
+                          setState(() => _quickNotificationEnabled = v);
+                          await NativeBridge.setQuickNotificationEnabled(v);
+                        },
+                      ),
+                      const Divider(),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text('Battery Target Notification',
@@ -316,6 +365,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
                           );
                         },
+                      ),
+                      const Divider(),
+                      SettingsTile(
+                        icon: _deviceAdminActive ? Icons.verified_user_rounded : Icons.admin_panel_settings_outlined,
+                        title: 'Uninstall Protection (Device Admin)',
+                        subtitle: _strictLockActive
+                            ? 'Locked while Strict Focus Lock is active'
+                            : (_deviceAdminActive
+                                ? 'Active — prevents accidental app uninstall'
+                                : 'Enable OS-level uninstall protection for Strict Focus Lock'),
+                        iconColor: _deviceAdminActive ? c.mint : c.warning,
+                        trailing: Switch(
+                          value: _deviceAdminActive,
+                          onChanged: (v) async {
+                            if (!v && _strictLockActive) {
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Cannot disable Device Admin while Strict Focus Lock is active.'),
+                                  ),
+                                );
+                              }
+                              return;
+                            }
+                            if (v) {
+                              await NativeBridge.requestDeviceAdmin();
+                            } else {
+                              await NativeBridge.removeDeviceAdmin();
+                            }
+                            await _loadSettings();
+                          },
+                        ),
                       ),
                       const Divider(),
                       SettingsTile(

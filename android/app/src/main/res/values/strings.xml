@@ -19,4 +19,5 @@
     <string name="tile_power_label">Power Menu</string>
     <string name="tile_volume_label">Volume Panel</string>
     <string name="widget_name">Azovyn Quick Controls</string>
+    <string name="device_admin_description">Protects Azovyn from being uninstalled while a user-configured Strict Focus Lock period is active. Automatically unlocks when your timer finishes.</string>
 </resources>

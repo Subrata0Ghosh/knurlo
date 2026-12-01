@@ -20,6 +20,7 @@ class NativeBridge {
         'batteryOptimization': false,
         'dndAccess': false,
         'serviceRunning': false,
+        'notificationEnabled': true,
         'paymentPaused': false,
       };
     }
@@ -137,6 +138,24 @@ class NativeBridge {
     }
   }
 
+  static Future<bool> getQuickNotificationEnabled() async {
+    try {
+      final bool? enabled = await _channel.invokeMethod('getQuickNotificationEnabled');
+      return enabled ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<bool> setQuickNotificationEnabled(bool enable) async {
+    try {
+      final bool? ok = await _channel.invokeMethod('setQuickNotificationEnabled', {'enable': enable});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> updateOverlaySettings({
     required bool hideInLandscape,
     required bool autoDockIdle,
@@ -149,6 +168,7 @@ class NativeBridge {
     required bool doubleTapLock,
     required bool swipeVolume,
     required bool hapticFeedback,
+    bool? persistentNotification,
   }) async {
     try {
       await _channel.invokeMethod('updateOverlaySettings', {
@@ -163,6 +183,7 @@ class NativeBridge {
         'doubleTapLock': doubleTapLock,
         'swipeVolume': swipeVolume,
         'hapticFeedback': hapticFeedback,
+        'persistentNotification': ?persistentNotification,
       });
     } catch (_) {}
   }
@@ -231,6 +252,74 @@ class NativeBridge {
   static Future<bool> pauseAccessibilityNow() async {
     try {
       final bool? res = await _channel.invokeMethod('pauseAccessibilityNow');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // --- Strict Focus Lock & Uninstall Protection ---
+  static Future<Map<String, dynamic>> getStrictLockConfig() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getStrictLockConfig');
+      if (res == null) {
+        return {
+          'isActive': false,
+          'untilMs': 0,
+          'remainingSeconds': 0,
+          'blockUninstall': true,
+          'deviceAdminActive': false,
+        };
+      }
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {
+        'isActive': false,
+        'untilMs': 0,
+        'remainingSeconds': 0,
+        'blockUninstall': true,
+        'deviceAdminActive': false,
+      };
+    }
+  }
+
+  static Future<Map<String, dynamic>> activateStrictLock({
+    required int durationMinutes,
+    bool blockUninstall = true,
+  }) async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('activateStrictLock', {
+        'durationMinutes': durationMinutes,
+        'blockUninstall': blockUninstall,
+      });
+      if (res == null) return getStrictLockConfig();
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return getStrictLockConfig();
+    }
+  }
+
+  static Future<bool> isDeviceAdminActive() async {
+    try {
+      final bool? res = await _channel.invokeMethod('isDeviceAdminActive');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> requestDeviceAdmin() async {
+    try {
+      final bool? res = await _channel.invokeMethod('requestDeviceAdmin');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> removeDeviceAdmin() async {
+    try {
+      final bool? res = await _channel.invokeMethod('removeDeviceAdmin');
       return res ?? false;
     } catch (_) {
       return false;

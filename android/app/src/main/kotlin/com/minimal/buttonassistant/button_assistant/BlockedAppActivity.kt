@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -24,6 +25,7 @@ class BlockedAppActivity : Activity() {
         const val EXTRA_SUBTITLE = "extra_subtitle"
         const val EXTRA_BADGE = "extra_badge"
         const val EXTRA_IS_SHORTS = "extra_is_shorts"
+        const val EXTRA_BROWSER_PACKAGE = "extra_browser_package"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +36,8 @@ class BlockedAppActivity : Activity() {
         val subtitle = intent.getStringExtra(EXTRA_SUBTITLE)
             ?: "This app is currently blocked during your scheduled focus period."
         val isShorts = intent.getBooleanExtra(EXTRA_IS_SHORTS, false)
+        val browserPkg = intent.getStringExtra(EXTRA_BROWSER_PACKAGE)
+        val isStrictLocked = AppShieldConfig.isStrictLockActive(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -96,14 +100,18 @@ class BlockedAppActivity : Activity() {
         }
 
         val primaryBtn = Button(this).apply {
-            text = if (isShorts) "Back to Home Screen" else "Stay Focused • Go Home"
+            text = when {
+                !browserPkg.isNullOrBlank() -> "Continue Browsing Other Sites"
+                isShorts -> "Back to Home Screen"
+                else -> "Stay Focused • Go Home"
+            }
             isAllCaps = false
             textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#090D16"))
+            setTextColor(Color.parseColor("#080D1B"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor("#10B981"))
+                setColor(Color.parseColor("#45E6B0"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -112,39 +120,73 @@ class BlockedAppActivity : Activity() {
                 topMargin = dp(24)
             }
             setOnClickListener {
-                goHome()
+                if (!browserPkg.isNullOrBlank()) {
+                    openSafeBrowserPage(browserPkg)
+                } else {
+                    goHome()
+                }
             }
         }
 
-        val openAssistantBtn = Button(this).apply {
-            text = "Manage Rules in Azovyn"
-            isAllCaps = false
-            textSize = 13f
-            setTextColor(Color.parseColor("#94A3B8"))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.parseColor("#1A2234"))
-                setStroke(dp(1), Color.parseColor("#2D3A52"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(46)
-            ).apply {
-                topMargin = dp(10)
-            }
-            setOnClickListener {
-                val intent = Intent(this@BlockedAppActivity, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val secondaryHomeBtn = if (!browserPkg.isNullOrBlank()) {
+            Button(this).apply {
+                text = "Go to Home Screen"
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.parseColor("#A6B3C8"))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#192941"))
+                    setStroke(dp(1), Color.parseColor("#233552"))
                 }
-                startActivity(intent)
-                finish()
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(46)
+                ).apply {
+                    topMargin = dp(10)
+                }
+                setOnClickListener {
+                    goHome()
+                }
             }
+        } else {
+            null
+        }
+
+        val openAssistantBtn = if (!isStrictLocked) {
+            Button(this).apply {
+                text = "Manage Rules in Azovyn"
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.parseColor("#A6B3C8"))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(Color.parseColor("#121F34"))
+                    setStroke(dp(1), Color.parseColor("#233552"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(46)
+                ).apply {
+                    topMargin = dp(10)
+                }
+                setOnClickListener {
+                    val intent = Intent(this@BlockedAppActivity, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    }
+                    startActivity(intent)
+                    finish()
+                }
+            }
+        } else {
+            null
         }
 
         card.addView(titleView)
         card.addView(subtitleView)
         card.addView(primaryBtn)
-        card.addView(openAssistantBtn)
+        secondaryHomeBtn?.let { card.addView(it) }
+        openAssistantBtn?.let { card.addView(it) }
 
         root.addView(badgeView)
         root.addView(card)
@@ -154,6 +196,20 @@ class BlockedAppActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         goHome()
+    }
+
+    private fun openSafeBrowserPage(browserPkg: String) {
+        try {
+            val safeIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+                setPackage(browserPkg)
+                putExtra("com.android.browser.application_id", browserPkg)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            startActivity(safeIntent)
+            finish()
+        } catch (_: Exception) {
+            goHome()
+        }
     }
 
     private fun goHome() {

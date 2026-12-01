@@ -6,4 +6,4 @@
     android:notificationTimeout="80"
     android:canPerformGestures="false"
     android:canRetrieveWindowContent="true"
-    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows" />
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews" />

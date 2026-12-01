@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../config/app_branding.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_picker_sheet.dart';
@@ -16,7 +18,7 @@ class BlockerScreen extends StatefulWidget {
   State<BlockerScreen> createState() => _BlockerScreenState();
 }
 
-class _BlockerScreenState extends State<BlockerScreen> {
+class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserver {
   bool _isLoading = true;
   bool _a11yGranted = false;
 
@@ -45,6 +47,13 @@ class _BlockerScreenState extends State<BlockerScreen> {
   List<String> _blockedWebsites = [];
   final TextEditingController _siteController = TextEditingController();
 
+  // Strict Focus Lock & Uninstall Protection state
+  bool _strictLockActive = false;
+  int _strictRemainingSeconds = 0;
+  bool _deviceAdminActive = false;
+  int _selectedLockMinutes = 60;
+  Timer? _lockCountdownTimer;
+
   static const List<String> _suggestedSites = [
     'instagram.com',
     'x.com',
@@ -53,14 +62,34 @@ class _BlockerScreenState extends State<BlockerScreen> {
     'youtube.com/shorts',
   ];
 
+  static const List<(int, String)> _lockDurations = [
+    (15, '15m'),
+    (30, '30m'),
+    (60, '1h'),
+    (120, '2h'),
+    (240, '4h'),
+    (480, '8h'),
+    (1440, '24h'),
+  ];
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadAll();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadAll();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _lockCountdownTimer?.cancel();
     _siteController.dispose();
     super.dispose();
   }
@@ -70,6 +99,7 @@ class _BlockerScreenState extends State<BlockerScreen> {
     final shorts = await NativeBridge.getShortsConfig();
     final blocker = await NativeBridge.getAppBlockerConfig();
     final website = await NativeBridge.getWebsiteBlockerConfig();
+    final strictLock = await NativeBridge.getStrictLockConfig();
     final installed = await NativeBridge.getInstalledApps(includeIcons: false);
 
     final byPkg = <String, Map<String, dynamic>>{};
@@ -126,9 +156,81 @@ class _BlockerScreenState extends State<BlockerScreen> {
         _websiteBlockerEnabled = (website['enabled'] as bool?) ?? false;
         _websiteFollowSchedule = (website['followSchedule'] as bool?) ?? false;
         _blockedWebsites = List<String>.from((website['blockedWebsites'] as List?) ?? []);
+        _strictLockActive = (strictLock['isActive'] as bool?) ?? false;
+        _strictRemainingSeconds = (strictLock['remainingSeconds'] as int?) ?? 0;
+        _deviceAdminActive = (strictLock['deviceAdminActive'] as bool?) ?? false;
         _installedByPkg = byPkg;
         _isLoading = false;
       });
+      _syncLockCountdownTimer();
+    }
+  }
+
+  void _syncLockCountdownTimer() {
+    _lockCountdownTimer?.cancel();
+    if (_strictLockActive && _strictRemainingSeconds > 0) {
+      _lockCountdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        if (_strictRemainingSeconds > 1) {
+          setState(() => _strictRemainingSeconds--);
+        } else {
+          _lockCountdownTimer?.cancel();
+          _loadAll();
+        }
+      });
+    }
+  }
+
+  String _formatCountdown(int secs) {
+    if (secs <= 0) return '0s';
+    final h = secs ~/ 3600;
+    final m = (secs % 3600) ~/ 60;
+    final s = secs % 60;
+    if (h > 0) return m > 0 ? '${h}h ${m}m' : '${h}h';
+    if (m > 0) return s > 0 ? '${m}m ${s}s' : '${m}m';
+    return '${s}s';
+  }
+
+  void _showLockedNotice() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Strict Focus Lock active (${_formatCountdown(_strictRemainingSeconds)} left). Changes unlock automatically when the period finishes.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _activateStrictLockFlow() async {
+    final label = _formatCountdown(_selectedLockMinutes * 60);
+    final confirmed = await ConfirmationBottomSheet.show(
+      context,
+      icon: Icons.lock_clock_rounded,
+      title: _strictLockActive ? 'Extend Strict Focus Lock?' : 'Activate Strict Focus Lock ($label)?',
+      body: _strictLockActive
+          ? 'This will extend your active lock period to at least $label from now. You cannot shorten or turn off Strict Lock early.'
+          : 'For the next $label:\n'
+              '• Website Blocker, Short-Video Guard, and App Blocker cannot be turned off or weakened.\n'
+              '• Disabling Accessibility, Device Admin, or uninstalling ${AppBranding.appName} from Settings/Launcher is blocked until expiry.\n'
+              '• Everything unlocks automatically once the timer completes.\n\n'
+              'Note: On non-rooted consumer Android, USB adb or Safe Mode cannot be blocked by any standard app.',
+      confirmLabel: _strictLockActive ? 'Extend Lock' : 'Lock for $label',
+      isDestructive: true,
+    );
+    if (!confirmed) return;
+
+    final updated = await NativeBridge.activateStrictLock(
+      durationMinutes: _selectedLockMinutes,
+      blockUninstall: true,
+    );
+    if (mounted) {
+      setState(() {
+        _strictLockActive = (updated['isActive'] as bool?) ?? true;
+        _strictRemainingSeconds = (updated['remainingSeconds'] as int?) ?? (_selectedLockMinutes * 60);
+        _deviceAdminActive = (updated['deviceAdminActive'] as bool?) ?? _deviceAdminActive;
+      });
+      _syncLockCountdownTimer();
     }
   }
 
@@ -236,6 +338,8 @@ class _BlockerScreenState extends State<BlockerScreen> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           if (!_a11yGranted) _buildAccessibilityWarning(),
+          _buildStrictLockCard(),
+          const SizedBox(height: 16),
           _buildShortsGuardCard(),
           const SizedBox(height: 16),
           _buildWebsiteBlockerCard(),
@@ -273,6 +377,169 @@ class _BlockerScreenState extends State<BlockerScreen> {
           context,
           MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
         ).then((_) => _loadAll()),
+      ),
+    );
+  }
+
+  Widget _buildStrictLockCard() {
+    final c = AppTheme.of(context);
+    final selectedLabel = _formatCountdown(_selectedLockMinutes * 60);
+
+    return DashboardCard(
+      borderColor: (_strictLockActive ? c.danger : c.warning).withValues(alpha: 0.45),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: (_strictLockActive ? c.danger : c.warning).withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  _strictLockActive ? Icons.lock_rounded : Icons.lock_clock_rounded,
+                  color: _strictLockActive ? c.danger : c.warning,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _strictLockActive
+                          ? 'Strict Focus Lock Active'
+                          : 'Strict Focus Lock & Uninstall Guard',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: c.textPrimary),
+                    ),
+                    Text(
+                      _strictLockActive
+                          ? 'Locked • ${_formatCountdown(_strictRemainingSeconds)} left until auto-unlock'
+                          : 'Lock blockers, Settings changes & app uninstall for a chosen duration',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _strictLockActive ? c.danger : c.textSecondary,
+                        fontWeight: _strictLockActive ? FontWeight.w600 : FontWeight.normal,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_strictLockActive)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: c.danger.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: c.danger.withValues(alpha: 0.4)),
+                  ),
+                  child: Text(
+                    _formatCountdown(_strictRemainingSeconds),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: c.danger,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: c.surfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: c.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _strictLockActive
+                      ? 'While active, you cannot turn off enabled blockers, remove blocked sites/apps, shorten this timer, or uninstall ${AppBranding.appName}. Everything unlocks automatically when time completes.'
+                      : 'Once locked, rules cannot be weakened or bypassed and ${AppBranding.appName} uninstall from Settings/Launcher is blocked until the period finishes. You can still add more apps or sites to block.',
+                  style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.35),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(
+                      _deviceAdminActive ? Icons.verified_user_rounded : Icons.admin_panel_settings_outlined,
+                      size: 16,
+                      color: _deviceAdminActive ? c.mint : c.warning,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _deviceAdminActive
+                            ? 'Device Admin Uninstall Protection: Active'
+                            : 'Device Admin Uninstall Guard: Optional extra OS lock',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _deviceAdminActive ? c.mint : c.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (!_deviceAdminActive)
+                      TextButton(
+                        onPressed: () async {
+                          await NativeBridge.requestDeviceAdmin();
+                          await _loadAll();
+                        },
+                        child: Text(
+                          'Enable',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c.teal),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _strictLockActive ? 'Extend Lock Duration' : 'Lock Duration',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textSecondary),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: _lockDurations.map((entry) {
+              final (mins, label) = entry;
+              final selected = _selectedLockMinutes == mins;
+              return ChoiceChip(
+                label: Text(label),
+                selected: selected,
+                onSelected: (_) => setState(() => _selectedLockMinutes = mins),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: _strictLockActive ? c.surfaceElevated : c.danger,
+                foregroundColor: _strictLockActive ? c.textPrimary : Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              onPressed: _activateStrictLockFlow,
+              icon: Icon(_strictLockActive ? Icons.more_time_rounded : Icons.lock_outline_rounded, size: 19),
+              label: Text(
+                _strictLockActive ? 'Extend Lock to $selectedLabel' : 'Activate Strict Lock ($selectedLabel)',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -403,7 +670,12 @@ class _BlockerScreenState extends State<BlockerScreen> {
               ],
               selected: {_shortsMode},
               onSelectionChanged: (sel) async {
-                setState(() => _shortsMode = sel.first);
+                final next = sel.first;
+                if (_strictLockActive && _shortsMode != 'off' && next == 'off') {
+                  _showLockedNotice();
+                  return;
+                }
+                setState(() => _shortsMode = next);
                 await _saveShorts();
               },
             ),
@@ -542,26 +814,46 @@ class _BlockerScreenState extends State<BlockerScreen> {
               child: Column(
                 children: [
                   _shortTargetRow(c, Icons.play_circle_filled_rounded, c.danger, 'YouTube Shorts', _ytShorts, (v) async {
+                    if (!v && _strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _ytShorts = v);
                     await _saveShorts();
                   }),
                   const Divider(height: 4),
                   _shortTargetRow(c, Icons.camera_alt_rounded, c.violet, 'Instagram Reels', _igReels, (v) async {
+                    if (!v && _strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _igReels = v);
                     await _saveShorts();
                   }),
                   const Divider(height: 4),
                   _shortTargetRow(c, Icons.smart_display_rounded, c.teal, 'FB Reels', _fbReels, (v) async {
+                    if (!v && _strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _fbReels = v);
                     await _saveShorts();
                   }),
                   const Divider(height: 4),
                   _shortTargetRow(c, Icons.flash_on_rounded, c.warning, 'Snapchat Spotlight', _snapSpotlight, (v) async {
+                    if (!v && _strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _snapSpotlight = v);
                     await _saveShorts();
                   }),
                   const Divider(height: 4),
                   _shortTargetRow(c, Icons.music_video_rounded, c.mint, 'TikTok / Moj / Josh', _dedicatedShortApps, (v) async {
+                    if (!v && _strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _dedicatedShortApps = v);
                     await _saveShorts();
                   }),
@@ -613,6 +905,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
               Switch(
                 value: _websiteBlockerEnabled,
                 onChanged: (v) async {
+                  if (!v && _strictLockActive) {
+                    _showLockedNotice();
+                    return;
+                  }
                   setState(() => _websiteBlockerEnabled = v);
                   await _saveWebsites();
                 },
@@ -680,6 +976,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
                 Switch(
                   value: _websiteFollowSchedule,
                   onChanged: (v) async {
+                    if (_strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _websiteFollowSchedule = v);
                     await _saveWebsites();
                   },
@@ -732,6 +1032,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
                   label: Text(site, style: TextStyle(fontSize: 12, color: c.textPrimary)),
                   deleteIcon: Icon(Icons.close_rounded, size: 15, color: c.textSecondary),
                   onDeleted: () async {
+                    if (_strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _blockedWebsites.remove(site));
                     await _saveWebsites();
                   },
@@ -782,6 +1086,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
               Switch(
                 value: _blockerEnabled,
                 onChanged: (v) async {
+                  if (!v && _strictLockActive) {
+                    _showLockedNotice();
+                    return;
+                  }
                   setState(() => _blockerEnabled = v);
                   await _saveBlocker();
                 },
@@ -852,6 +1160,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
                 Switch(
                   value: _strictNow,
                   onChanged: (v) async {
+                    if (!v && _strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() {
                       _strictNow = v;
                       if (v) _blockerEnabled = true;
@@ -909,6 +1221,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
                   label: Text(label, style: TextStyle(fontSize: 12, color: c.textPrimary)),
                   deleteIcon: Icon(Icons.close_rounded, size: 15, color: c.textSecondary),
                   onDeleted: () async {
+                    if (_strictLockActive) {
+                      _showLockedNotice();
+                      return;
+                    }
                     setState(() => _blockedPackages.remove(pkg));
                     await _saveBlocker();
                   },
@@ -967,6 +1283,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
                   Switch(
                     value: enabled,
                     onChanged: (v) async {
+                      if (!v && _strictLockActive) {
+                        _showLockedNotice();
+                        return;
+                      }
                       setState(() => _schedules[idx]['enabled'] = v);
                       await _saveBlocker();
                     },
@@ -975,6 +1295,10 @@ class _BlockerScreenState extends State<BlockerScreen> {
                     IconButton(
                       icon: Icon(Icons.delete_outline_rounded, size: 19, color: c.textMuted),
                       onPressed: () async {
+                        if (_strictLockActive) {
+                          _showLockedNotice();
+                          return;
+                        }
                         setState(() => _schedules.removeAt(idx));
                         await _saveBlocker();
                       },

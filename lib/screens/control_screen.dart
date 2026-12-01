@@ -68,6 +68,8 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
         setState(() {
           _permissions = perms;
           _settings.overlayEnabled = perms['serviceRunning'] ?? false;
+          _settings.persistentNotification =
+              perms['notificationEnabled'] ?? _settings.persistentNotification;
           _currentVolume = (vol['current'] as int?) ?? _currentVolume;
           _maxVolume = (vol['max'] as int?) ?? _maxVolume;
           _isMuted = (vol['isMuted'] as bool?) ?? _isMuted;
@@ -85,12 +87,15 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
   }
 
   Future<void> _toggleService(bool value) async {
-    if (value && !(_permissions['overlay'] ?? false)) {
+    final hasA11y = _permissions['accessibility'] ?? false;
+    final hasOverlay = _permissions['overlay'] ?? false;
+
+    if (value && !hasA11y) {
       final go = await ConfirmationBottomSheet.show(
         context,
-        icon: Icons.layers_outlined,
-        title: 'Overlay Permission Needed',
-        body: 'To float virtual controls above apps, grant "Display over other apps" permission for Azovyn.',
+        icon: Icons.accessibility_new_rounded,
+        title: 'Accessibility Service Needed',
+        body: 'Lock Screen, Power Menu, Screenshot, Payment Shield, and zero-notification floating controls use Android Accessibility Service.',
         confirmLabel: 'Open Permission Centre',
       );
       if (go && mounted) {
@@ -100,12 +105,12 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
       return;
     }
 
-    if (value && !(_permissions['accessibility'] ?? false)) {
+    if (value && !hasA11y && !hasOverlay) {
       final go = await ConfirmationBottomSheet.show(
         context,
-        icon: Icons.accessibility_new_rounded,
-        title: 'Accessibility Service Needed',
-        body: 'Lock Screen, Power Menu, Screenshot, and Payment Shield require Android Accessibility Service.',
+        icon: Icons.layers_outlined,
+        title: 'Overlay Permission Needed',
+        body: 'Enable Accessibility Service or "Display over other apps" permission for Azovyn.',
         confirmLabel: 'Open Permission Centre',
       );
       if (go && mounted) {
@@ -839,9 +844,38 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
   }
 
   Widget _buildBehaviorCard(ModeMintColors c) {
+    final hasA11y = _permissions['accessibility'] ?? false;
     return DashboardCard(
       child: Column(
         children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Quick Notification Bar',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: c.textPrimary)),
+            subtitle: Text(
+              _settings.persistentNotification
+                  ? 'Shows Vol -, Vol +, Lock & Power controls in notification shade'
+                  : (hasA11y
+                      ? 'Off — floating pill stays active with no shade notifications'
+                      : 'Enable Accessibility Service so controls run without a notification'),
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+            ),
+            value: _settings.persistentNotification,
+            onChanged: (v) async {
+              if (!v && !hasA11y && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Enable Accessibility Service in Permission Centre to run floating controls with no notification.'),
+                  ),
+                );
+              }
+              setState(() => _settings.persistentNotification = v);
+              await NativeBridge.setQuickNotificationEnabled(v);
+              await _settings.saveAndSync();
+              await _loadAll();
+            },
+          ),
+          const Divider(),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text('Auto-Hide in Landscape',

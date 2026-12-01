@@ -12,12 +12,16 @@ void main() {
   bool mockAccessibility = true;
   bool mockOverlay = true;
   bool mockDnd = true;
+  bool mockStrictLockActive = false;
+  bool mockQuickNotifEnabled = true;
 
   setUp(() {
     calledMethods.clear();
     mockAccessibility = true;
     mockOverlay = true;
     mockDnd = true;
+    mockStrictLockActive = false;
+    mockQuickNotifEnabled = true;
 
     SharedPreferences.setMockInitialValues({
       'modemint_onboarding_done': true,
@@ -41,7 +45,10 @@ void main() {
               'batteryOptimization': true,
               'dndAccess': mockDnd,
               'serviceRunning': false,
+              'notificationEnabled': mockQuickNotifEnabled,
               'paymentPaused': false,
+              'strictLockActive': mockStrictLockActive,
+              'deviceAdminActive': false,
             };
           case 'getOverlayNativePosition':
             return {
@@ -186,6 +193,35 @@ void main() {
             return 'none';
           case 'toggleTorch':
             return {'success': true, 'isOn': true};
+          case 'getStrictLockConfig':
+            return {
+              'isActive': mockStrictLockActive,
+              'untilMs': mockStrictLockActive ? 9999999999999 : 0,
+              'remainingSeconds': mockStrictLockActive ? 3600 : 0,
+              'blockUninstall': true,
+              'deviceAdminActive': false,
+            };
+          case 'activateStrictLock':
+            mockStrictLockActive = true;
+            return {
+              'isActive': true,
+              'untilMs': 9999999999999,
+              'remainingSeconds': 3600,
+              'blockUninstall': true,
+              'deviceAdminActive': false,
+            };
+          case 'isDeviceAdminActive':
+            return false;
+          case 'requestDeviceAdmin':
+            return true;
+          case 'removeDeviceAdmin':
+            return !mockStrictLockActive;
+          case 'getQuickNotificationEnabled':
+            return mockQuickNotifEnabled;
+          case 'setQuickNotificationEnabled':
+            final args = Map<dynamic, dynamic>.from(methodCall.arguments as Map);
+            mockQuickNotifEnabled = args['enable'] == true;
+            return true;
           default:
             return true;
         }
@@ -246,6 +282,18 @@ void main() {
     await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pump();
     expect(find.text('Nav Right'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Quick Notification Bar'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(find.text('Quick Notification Bar'));
+    await tester.pump();
+    expect(find.text('Quick Notification Bar'), findsOneWidget);
+    await tester.tap(find.text('Quick Notification Bar'));
+    await tester.pump();
+    expect(calledMethods.contains('setQuickNotificationEnabled'), isTrue);
+    expect(mockQuickNotifEnabled, isFalse);
 
     // Focus destination (Timer -> Blocking -> Wellbeing)
     await tester.tap(find.text('Focus'));
@@ -261,16 +309,40 @@ void main() {
     );
     expect(find.text('Short Break'), findsOneWidget);
 
+    final verticalScrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+
     await tester.tap(find.text('Blocking'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Strict Focus Lock & Uninstall Guard'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Activate Strict Lock (1h)'),
+      120,
+      scrollable: verticalScrollable.last,
+    );
+    await tester.tap(find.text('Activate Strict Lock (1h)'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('Lock for 1h'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(calledMethods.contains('activateStrictLock'), isTrue);
+    expect(find.text('Strict Focus Lock Active'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Short-Video & Reels Guard'),
+      180,
+      scrollable: verticalScrollable.last,
+    );
     expect(find.text('Short-Video & Reels Guard'), findsOneWidget);
     expect(find.text('YouTube Shorts'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Website Blocker'),
       250,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: verticalScrollable.last,
     );
     expect(find.text('Website Blocker'), findsOneWidget);
     expect(find.text('Blocked Websites (1)'), findsOneWidget);

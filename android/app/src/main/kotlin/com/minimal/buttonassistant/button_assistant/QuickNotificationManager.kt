@@ -138,11 +138,22 @@ object QuickNotificationManager {
         paymentShieldActive: Boolean,
         manualPaymentPause: Boolean
     ) {
+        val prefs = context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean(FloatingOverlayService.KEY_NOTIFICATION_ENABLED, true)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!enabled && !FloatingOverlayService.isServiceRunning) {
+            nm.cancel(NOTIFICATION_ID)
+            return
+        }
         nm.notify(
             NOTIFICATION_ID,
             buildNotification(context, paymentShieldActive, manualPaymentPause)
         )
+    }
+
+    fun cancelServiceNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIFICATION_ID)
     }
 
     fun showReenableAccessibilityNotification(context: Context, paymentPkg: String) {

@@ -3,6 +3,7 @@ package com.minimal.buttonassistant.button_assistant
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -58,6 +59,7 @@ class ButtonAccessibilityService : AccessibilityService() {
     private var lastNonTransientPackage: String = ""
     private var lastBlockedLaunchMs: Long = 0L
     private var lastWebsiteScanMs: Long = 0L
+    private var lastTamperScanMs: Long = 0L
 
     // Short-Video tracking state
     private var wasInShortFeed = false
@@ -68,14 +70,28 @@ class ButtonAccessibilityService : AccessibilityService() {
 
     private val restoreOverlayRunnable = Runnable {
         isInPaymentApp = false
-        FloatingOverlayService.instance?.setPaymentShieldActive(false, null)
+        OverlayController.setPaymentShieldActive(this, false)
+    }
+
+    private var lastTamperPkg: String = ""
+    private val delayedTamperScanRunnable = Runnable {
+        val pkg = lastTamperPkg
+        if (pkg.isNotEmpty() && AppShieldConfig.isStrictLockActive(this) && isSettingsOrInstallerPackage(pkg)) {
+            handleStrictSettingsTamperGuard(pkg, event = null, fromDelayed = true)
+        }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         QuickNotificationManager.cancelReenableAccessibilityPrompt(this)
+        OverlayController.onAccessibilityConnected(this)
         Log.d(TAG, "ButtonAccessibilityService connected and ready")
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        OverlayController.onConfigurationChanged(this, newConfig)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -95,12 +111,12 @@ class ButtonAccessibilityService : AccessibilityService() {
                 val autoHide = AppShieldConfig.prefs(this)
                     .getBoolean(AppShieldConfig.KEY_PAYMENT_AUTO_HIDE, true)
                 if (autoHide) {
-                    FloatingOverlayService.instance?.setPaymentShieldActive(true, pkg)
+                    OverlayController.setPaymentShieldActive(this, true)
                 }
 
                 val autoPauseA11y = AppShieldConfig.prefs(this)
                     .getBoolean(AppShieldConfig.KEY_PAYMENT_AUTO_PAUSE_A11Y, false)
-                if (autoPauseA11y && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (autoPauseA11y && !AppShieldConfig.isStrictLockActive(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     QuickNotificationManager.showReenableAccessibilityNotification(this, pkg)
                     disableSelf()
                 }
@@ -117,7 +133,19 @@ class ButtonAccessibilityService : AccessibilityService() {
             lastNonTransientPackage = pkg
         }
 
-        // 2. SCHEDULED APP BLOCKER
+        // 2. STRICT FOCUS LOCK SETTINGS & UNINSTALL TAMPER GUARD
+        if ((event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) &&
+            AppShieldConfig.isStrictLockActive(this) &&
+            isSettingsOrInstallerPackage(pkg)
+        ) {
+            if (handleStrictSettingsTamperGuard(pkg, event, fromDelayed = false)) {
+                return
+            }
+        }
+
+        // 3. SCHEDULED APP BLOCKER
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) {
@@ -138,18 +166,18 @@ class ButtonAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. WEBSITE BLOCKER (Only specific specified websites in mobile browsers)
+        // 4. WEBSITE BLOCKER (Only specific specified websites in mobile browsers)
         if ((event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
                 event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) &&
             AppShieldConfig.isBrowserPackage(pkg) &&
             AppShieldConfig.isWebsiteBlockerCurrentlyActive(this)
         ) {
-            if (handleBrowserWebsiteBlock()) {
+            if (handleBrowserWebsiteBlock(pkg)) {
                 return
             }
         }
 
-        // 4. ALL-APP SHORT-VIDEO BLOCKER & DAILY LIMIT
+        // 5. ALL-APP SHORT-VIDEO BLOCKER & DAILY LIMIT
         handleShortVideoEvent(pkg, event)
     }
 
@@ -322,7 +350,180 @@ class ButtonAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun handleBrowserWebsiteBlock(): Boolean {
+    private fun isSettingsOrInstallerPackage(pkg: String): Boolean {
+        return pkg == "com.android.settings" ||
+            pkg == "com.android.packageinstaller" ||
+            pkg == "com.google.android.packageinstaller" ||
+            pkg == "com.miui.packageinstaller" ||
+            pkg == "com.samsung.android.packageinstaller" ||
+            pkg == "com.oplus.appdetail" ||
+            pkg == "com.google.android.permissioncontroller" ||
+            pkg == "com.android.permissioncontroller" ||
+            pkg == "com.miui.securitycenter" ||
+            pkg == "com.coloros.safecenter" ||
+            pkg == "com.oplus.safecenter" ||
+            pkg == "com.samsung.android.lool" ||
+            pkg == "com.iqoo.secure" ||
+            pkg == "com.vivo.permissionmanager"
+    }
+
+    private fun handleStrictSettingsTamperGuard(
+        pkg: String,
+        event: AccessibilityEvent?,
+        fromDelayed: Boolean
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        lastTamperPkg = pkg
+
+        if (!fromDelayed) {
+            handler.removeCallbacks(delayedTamperScanRunnable)
+            handler.postDelayed(delayedTamperScanRunnable, 450L)
+
+            val isWindowSwitch = event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+            if (!isWindowSwitch && now - lastTamperScanMs < 140L) {
+                return false
+            }
+        }
+        lastTamperScanMs = now
+
+        val collected = StringBuilder()
+        event?.text?.forEach { t ->
+            collected.append(' ').append(t.toString().lowercase())
+        }
+        event?.contentDescription?.let { cd ->
+            collected.append(' ').append(cd.toString().lowercase())
+        }
+
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        try {
+            rootInActiveWindow?.let { activeRoot ->
+                val activePkg = activeRoot.packageName?.toString() ?: ""
+                if (activePkg == pkg || isSettingsOrInstallerPackage(activePkg)) {
+                    roots.add(activeRoot)
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                for (w in windows) {
+                    val r = w.root ?: continue
+                    val wPkg = r.packageName?.toString() ?: ""
+                    if ((wPkg == pkg || isSettingsOrInstallerPackage(wPkg)) && !roots.contains(r)) {
+                        roots.add(r)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        if (roots.isEmpty() && collected.isEmpty()) return false
+
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.addAll(roots)
+        var visited = 0
+        val maxNodes = 400
+
+        while (queue.isNotEmpty() && visited < maxNodes) {
+            val node = queue.removeFirst()
+            visited++
+            node.text?.let {
+                collected.append(' ').append(it.toString().lowercase())
+            }
+            node.contentDescription?.let {
+                collected.append(' ').append(it.toString().lowercase())
+            }
+            val count = node.childCount
+            for (i in 0 until count) {
+                val child = node.getChild(i)
+                if (child != null) queue.add(child)
+            }
+        }
+
+        val text = collected.toString()
+        val mentionsAzovyn = text.contains("azovyn") || text.contains("buttonassistant")
+        val isActivatingAdmin =
+            text.contains("activate this device admin") || text.contains("activate device admin app")
+
+        // 1. System / OEM uninstall dialog for Azovyn
+        val isInstallerPkg = pkg.contains("packageinstaller") || pkg == "com.oplus.appdetail"
+        val isInstallerForAzovyn = isInstallerPkg && mentionsAzovyn
+        val isSettingsUninstallDialog = mentionsAzovyn && (
+            text.contains("do you want to uninstall") ||
+                text.contains("uninstall this app") ||
+                text.contains("uninstall azovyn") ||
+                text.contains("uninstall updates")
+            )
+
+        // 2. Azovyn App Info page (only the detail screen, never the All Apps list)
+        val hasAppInfoActions =
+            (text.contains("force stop") || text.contains("clear storage") || text.contains("clear data") || text.contains("uninstall")) &&
+                (text.contains("notifications") || text.contains("permissions") || text.contains("storage") || text.contains("force stop") || text.contains("open by default"))
+        val isAzovynAppInfo = mentionsAzovyn && hasAppInfoActions
+
+        // 3. Azovyn Accessibility Service toggle / confirmation page (all OEMs)
+        val isAzovynA11yDetail = !isActivatingAdmin && (
+            text.contains("virtual lock/power/screenshot") ||
+                (mentionsAzovyn && (
+                    text.contains("use azovyn") ||
+                        text.contains("azovyn shortcut") ||
+                        text.contains("use service") ||
+                        text.contains("turn off azovyn") ||
+                        text.contains("stop azovyn")
+                    ))
+            )
+
+        // 4. Azovyn Device Admin deactivation detail / confirm page (allow activation)
+        val isAzovynAdminDeactivate = mentionsAzovyn && !isActivatingAdmin && (
+            text.contains("deactivate this device admin") ||
+                text.contains("deactivate device admin") ||
+                text.contains("deactivate & uninstall") ||
+                text.contains("deactivate and uninstall") ||
+                text.contains("remove active admin") ||
+                (text.contains("deactivate") && text.contains("prevents azovyn"))
+            )
+
+        // 5. System Date & Time manipulation page (require 2 page-specific signals)
+        val hasDateTimeHeader = text.contains("date & time") || text.contains("date and time")
+        val hasAutoTimeToggle = text.contains("automatic date & time") ||
+            text.contains("automatic date and time") ||
+            text.contains("set time automatically") ||
+            text.contains("use network-provided time") ||
+            text.contains("automatic time zone") ||
+            text.contains("time format") ||
+            (text.contains("time zone") && text.contains("use 24-hour format"))
+        val isTimeTamper =
+            (hasDateTimeHeader && hasAutoTimeToggle) ||
+                (text.contains("set date") && text.contains("set time"))
+
+        val shouldBlock = isInstallerForAzovyn ||
+            isSettingsUninstallDialog ||
+            isAzovynAppInfo ||
+            isAzovynA11yDetail ||
+            isAzovynAdminDeactivate ||
+            isTimeTamper
+
+        if (shouldBlock) {
+            Log.d(
+                TAG,
+                "StrictGuardMatch pkg=$pkg installer=$isInstallerForAzovyn appInfo=$isAzovynAppInfo a11y=$isAzovynA11yDetail admin=$isAzovynAdminDeactivate time=$isTimeTamper"
+            )
+            handler.removeCallbacks(delayedTamperScanRunnable)
+            if (now - lastBlockedLaunchMs > 1100L) {
+                lastBlockedLaunchMs = now
+                val remaining = AppShieldConfig.formatRemainingTime(
+                    AppShieldConfig.getStrictLockRemainingSeconds(this)
+                )
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                launchBlockedScreen(
+                    badge = "STRICT FOCUS LOCK",
+                    title = "Changes & Uninstall Locked",
+                    subtitle = "Focus Lock is active for $remaining.\nBlocker rules, permissions, and app uninstall unlock automatically when the period completes.",
+                    isShorts = false
+                )
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun handleBrowserWebsiteBlock(browserPkg: String): Boolean {
         val now = System.currentTimeMillis()
         if (now - lastWebsiteScanMs < 240L) return false
         lastWebsiteScanMs = now
@@ -342,8 +543,9 @@ class ButtonAccessibilityService : AccessibilityService() {
             launchBlockedScreen(
                 badge = "WEBSITE BLOCKER",
                 title = "$matchedRule Blocked",
-                subtitle = "This specific website is restricted by Azovyn.\nOther websites and study browsing remain accessible.",
-                isShorts = false
+                subtitle = "Only $matchedRule is restricted by Azovyn.\nYour browser and all other websites remain open.",
+                isShorts = false,
+                browserPackage = browserPkg
             )
         }
         return true
@@ -451,7 +653,8 @@ class ButtonAccessibilityService : AccessibilityService() {
         badge: String,
         title: String,
         subtitle: String,
-        isShorts: Boolean
+        isShorts: Boolean,
+        browserPackage: String? = null
     ) {
         try {
             val intent = Intent(this, BlockedAppActivity::class.java).apply {
@@ -462,6 +665,9 @@ class ButtonAccessibilityService : AccessibilityService() {
                 putExtra(BlockedAppActivity.EXTRA_TITLE, title)
                 putExtra(BlockedAppActivity.EXTRA_SUBTITLE, subtitle)
                 putExtra(BlockedAppActivity.EXTRA_IS_SHORTS, isShorts)
+                if (!browserPackage.isNullOrBlank()) {
+                    putExtra(BlockedAppActivity.EXTRA_BROWSER_PACKAGE, browserPackage)
+                }
             }
             startActivity(intent)
         } catch (e: Exception) {
@@ -479,6 +685,7 @@ class ButtonAccessibilityService : AccessibilityService() {
         if (instance == this) {
             instance = null
         }
+        OverlayController.onAccessibilityDisconnected(this)
         super.onDestroy()
         Log.d(TAG, "ButtonAccessibilityService destroyed")
     }

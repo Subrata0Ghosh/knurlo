@@ -122,7 +122,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 FloatingOverlayService.toggleOverlay(context)
             }
             ACTION_PAUSE_FOR_PAYMENT -> {
-                FloatingOverlayService.instance?.pauseForPayment(5)
+                OverlayController.pauseForPayment(context, 5)
                 Toast.makeText(
                     context,
                     "Payment Safe Mode: Overlays paused for 5 min",
@@ -130,7 +130,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 ).show()
             }
             ACTION_RESUME_FROM_PAYMENT -> {
-                FloatingOverlayService.instance?.resumeFromPayment()
+                OverlayController.resumeFromPayment(context)
                 Toast.makeText(context, "Azovyn overlays resumed", Toast.LENGTH_SHORT).show()
             }
         }

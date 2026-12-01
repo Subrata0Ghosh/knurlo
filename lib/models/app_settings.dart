@@ -50,7 +50,7 @@ class AppSettings {
     doubleTapLock = prefs.getBool(_keyDoubleTapLock) ?? true;
     swipeVolume = prefs.getBool(_keySwipeVolume) ?? true;
     hapticFeedback = prefs.getBool(_keyHapticFeedback) ?? true;
-    persistentNotification = prefs.getBool(_keyPersistentNotification) ?? true;
+    persistentNotification = await NativeBridge.getQuickNotificationEnabled();
 
     // Sync position in case user dragged the pill directly on screen
     final nativePos = await NativeBridge.getOverlayNativePosition();
@@ -89,6 +89,7 @@ class AppSettings {
       doubleTapLock: doubleTapLock,
       swipeVolume: swipeVolume,
       hapticFeedback: hapticFeedback,
+      persistentNotification: persistentNotification,
     );
   }
 }

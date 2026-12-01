@@ -29,6 +29,9 @@ object AppShieldConfig {
     const val KEY_WEB_BLOCKER_FOLLOW_SCHEDULE = "website_blocker_follow_schedule"
     const val KEY_BLOCKED_WEBSITES = "blocked_websites"
 
+    const val KEY_STRICT_LOCK_UNTIL_MS = "strict_focus_lock_until_ms"
+    const val KEY_STRICT_LOCK_BLOCK_UNINSTALL = "strict_focus_lock_block_uninstall"
+
     const val KEY_SHORTS_MODE = "yt_shorts_mode" // "off", "block", "limit"
     const val KEY_SHORTS_DAILY_LIMIT = "yt_shorts_daily_limit"
     const val KEY_SHORTS_DATE = "yt_shorts_date"
@@ -415,6 +418,60 @@ object AppShieldConfig {
             prefs(context).getStringSet(KEY_SHORTS_CUSTOM_APPS, emptySet()) ?: emptySet()
         } catch (_: Exception) {
             emptySet()
+        }
+    }
+
+    fun getStrictLockUntilMs(context: Context): Long {
+        return prefs(context).getLong(KEY_STRICT_LOCK_UNTIL_MS, 0L)
+    }
+
+    fun isStrictLockActive(context: Context): Boolean {
+        return System.currentTimeMillis() < getStrictLockUntilMs(context)
+    }
+
+    fun getStrictLockRemainingSeconds(context: Context): Int {
+        val diff = getStrictLockUntilMs(context) - System.currentTimeMillis()
+        return if (diff <= 0L) 0 else ((diff + 999L) / 1000L).toInt()
+    }
+
+    fun isStrictBlockUninstallEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_STRICT_LOCK_BLOCK_UNINSTALL, true)
+    }
+
+    /**
+     * Activates or extends Strict Focus Lock until [durationMinutes] from now.
+     * Never shortens an already active lock window.
+     */
+    fun activateStrictLock(context: Context, durationMinutes: Int, blockUninstall: Boolean): Long {
+        val clampedMins = durationMinutes.coerceIn(1, 10080) // up to 7 days
+        val proposedUntil = System.currentTimeMillis() + clampedMins * 60_000L
+        val currentUntil = getStrictLockUntilMs(context)
+        val effectiveUntil = if (isStrictLockActive(context)) {
+            maxOf(currentUntil, proposedUntil)
+        } else {
+            proposedUntil
+        }
+        val effectiveBlockUninstall = if (isStrictLockActive(context)) {
+            isStrictBlockUninstallEnabled(context) || blockUninstall
+        } else {
+            blockUninstall
+        }
+        prefs(context).edit()
+            .putLong(KEY_STRICT_LOCK_UNTIL_MS, effectiveUntil)
+            .putBoolean(KEY_STRICT_LOCK_BLOCK_UNINSTALL, effectiveBlockUninstall)
+            .apply()
+        return effectiveUntil
+    }
+
+    fun formatRemainingTime(seconds: Int): String {
+        if (seconds <= 0) return "0m"
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return when {
+            h > 0 -> "${h}h ${m}m"
+            m > 0 -> "${m}m ${s}s"
+            else -> "${s}s"
         }
     }
 }

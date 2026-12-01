@@ -5,8 +5,10 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.app.admin.DevicePolicyManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -165,8 +167,11 @@ class MainActivity : FlutterActivity() {
                             "usageStats" to usageGranted,
                             "batteryOptimization" to batteryIgnored,
                             "dndAccess" to dndGranted,
-                            "serviceRunning" to FloatingOverlayService.isServiceRunning,
-                            "paymentPaused" to AppShieldConfig.isManualPaymentPauseActive(this)
+                            "serviceRunning" to OverlayController.isOverlayActive(this),
+                            "notificationEnabled" to prefs.getBoolean(FloatingOverlayService.KEY_NOTIFICATION_ENABLED, true),
+                            "paymentPaused" to AppShieldConfig.isManualPaymentPauseActive(this),
+                            "strictLockActive" to AppShieldConfig.isStrictLockActive(this),
+                            "deviceAdminActive" to isDeviceAdminActive()
                         )
                     )
                 }
@@ -356,16 +361,29 @@ class MainActivity : FlutterActivity() {
                     val enable = call.argument<Boolean>("enable") ?: false
                     prefs.edit().putBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, enable).apply()
                     if (enable) {
-                        if (Settings.canDrawOverlays(this)) {
-                            FloatingOverlayService.startService(this)
+                        if (ButtonAccessibilityService.isRunning() || Settings.canDrawOverlays(this)) {
+                            FloatingOverlayService.syncState(this)
+                            OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
                             result.success(true)
                         } else {
                             result.success(false)
                         }
                     } else {
-                        FloatingOverlayService.stopService(this)
+                        FloatingOverlayService.syncState(this)
+                        OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
                         result.success(true)
                     }
+                }
+
+                "setQuickNotificationEnabled" -> {
+                    val enable = call.argument<Boolean>("enable") ?: true
+                    prefs.edit().putBoolean(FloatingOverlayService.KEY_NOTIFICATION_ENABLED, enable).apply()
+                    FloatingOverlayService.syncState(this)
+                    result.success(true)
+                }
+
+                "getQuickNotificationEnabled" -> {
+                    result.success(prefs.getBoolean(FloatingOverlayService.KEY_NOTIFICATION_ENABLED, true))
                 }
 
                 "updateOverlaySettings" -> {
@@ -409,12 +427,13 @@ class MainActivity : FlutterActivity() {
                     call.argument<Boolean>("hapticFeedback")?.let {
                         editor.putBoolean("haptic_feedback", it)
                     }
+                    call.argument<Boolean>("persistentNotification")?.let {
+                        editor.putBoolean(FloatingOverlayService.KEY_NOTIFICATION_ENABLED, it)
+                    }
                     editor.apply()
 
-                    if (FloatingOverlayService.isServiceRunning) {
-                        FloatingOverlayService.instance?.refreshOverlaysForCurrentState(forceRebuild = true)
-                            ?: FloatingOverlayService.startService(this)
-                    }
+                    FloatingOverlayService.syncState(this)
+                    OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
                     result.success(true)
                 }
 
@@ -464,21 +483,20 @@ class MainActivity : FlutterActivity() {
 
                 "pauseForPayment" -> {
                     val minutes = call.argument<Int>("minutes") ?: 5
-                    FloatingOverlayService.instance?.pauseForPayment(minutes) ?: run {
-                        val until = System.currentTimeMillis() + minutes * 60_000L
-                        prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, until).apply()
-                    }
+                    OverlayController.pauseForPayment(this, minutes)
                     result.success(true)
                 }
 
                 "resumeFromPayment" -> {
-                    FloatingOverlayService.instance?.resumeFromPayment() ?: run {
-                        prefs.edit().putLong(AppShieldConfig.KEY_PAYMENT_PAUSED_UNTIL, 0L).apply()
-                    }
+                    OverlayController.resumeFromPayment(this)
                     result.success(true)
                 }
 
                 "pauseAccessibilityNow" -> {
+                    if (AppShieldConfig.isStrictLockActive(this)) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
                     val service = ButtonAccessibilityService.instance
                     if (service != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         QuickNotificationManager.showReenableAccessibilityNotification(this, "com.phonepe.app")
@@ -486,6 +504,56 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } else {
                         result.success(false)
+                    }
+                }
+
+                // --- Strict Focus Lock & Device Admin Uninstall Protection ---
+                "getStrictLockConfig" -> {
+                    result.success(buildStrictLockMap())
+                }
+
+                "activateStrictLock" -> {
+                    val durationMinutes = (call.argument<Int>("durationMinutes") ?: 30).coerceIn(1, 10080)
+                    val blockUninstall = call.argument<Boolean>("blockUninstall") ?: true
+                    AppShieldConfig.activateStrictLock(this, durationMinutes, blockUninstall)
+                    result.success(buildStrictLockMap())
+                }
+
+                "isDeviceAdminActive" -> {
+                    result.success(isDeviceAdminActive())
+                }
+
+                "requestDeviceAdmin" -> {
+                    try {
+                        val comp = ComponentName(this, AzovynDeviceAdminReceiver::class.java)
+                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, comp)
+                            putExtra(
+                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                "Prevents Azovyn from being uninstalled while a Strict Focus Lock time period is active."
+                            )
+                        }
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+
+                "removeDeviceAdmin" -> {
+                    if (AppShieldConfig.isStrictLockActive(this)) {
+                        result.success(false)
+                    } else {
+                        try {
+                            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                            val comp = ComponentName(this, AzovynDeviceAdminReceiver::class.java)
+                            if (dpm.isAdminActive(comp)) {
+                                dpm.removeActiveAdmin(comp)
+                            }
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
                     }
                 }
 
@@ -536,10 +604,19 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "saveAppBlockerConfig" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: false
-                    val strictNow = call.argument<Boolean>("strictNow") ?: false
-                    val blocked = call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet()
+                    val locked = AppShieldConfig.isStrictLockActive(this)
+                    val existingEnabled = prefs.getBoolean(AppShieldConfig.KEY_BLOCKER_ENABLED, false)
+                    val existingStrictNow = prefs.getBoolean(AppShieldConfig.KEY_BLOCKER_STRICT_NOW, false)
+                    val existingBlocked = AppShieldConfig.getBlockedPackages(this)
+
+                    val reqEnabled = call.argument<Boolean>("enabled") ?: false
+                    val reqStrictNow = call.argument<Boolean>("strictNow") ?: false
+                    val reqBlocked = call.argument<List<String>>("blockedPackages")?.toSet() ?: emptySet()
                     val schedulesList = call.argument<List<Map<String, Any>>>("schedules") ?: emptyList()
+
+                    val finalEnabled = if (locked && existingEnabled) true else reqEnabled
+                    val finalStrictNow = if (locked && existingStrictNow) true else reqStrictNow
+                    val finalBlocked = if (locked) (existingBlocked + reqBlocked) else reqBlocked
 
                     val jsonArr = JSONArray()
                     for (item in schedulesList) {
@@ -558,12 +635,14 @@ class MainActivity : FlutterActivity() {
                         jsonArr.put(obj)
                     }
 
-                    prefs.edit()
-                        .putBoolean(AppShieldConfig.KEY_BLOCKER_ENABLED, enabled)
-                        .putBoolean(AppShieldConfig.KEY_BLOCKER_STRICT_NOW, strictNow)
-                        .putStringSet(AppShieldConfig.KEY_BLOCKER_PACKAGES, blocked)
-                        .putString(AppShieldConfig.KEY_BLOCKER_SCHEDULES, jsonArr.toString())
-                        .apply()
+                    val editor = prefs.edit()
+                        .putBoolean(AppShieldConfig.KEY_BLOCKER_ENABLED, finalEnabled)
+                        .putBoolean(AppShieldConfig.KEY_BLOCKER_STRICT_NOW, finalStrictNow)
+                        .putStringSet(AppShieldConfig.KEY_BLOCKER_PACKAGES, finalBlocked)
+                    if (!locked || AppShieldConfig.getSchedules(this).isEmpty()) {
+                        editor.putString(AppShieldConfig.KEY_BLOCKER_SCHEDULES, jsonArr.toString())
+                    }
+                    editor.apply()
 
                     result.success(true)
                 }
@@ -583,21 +662,29 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "saveWebsiteBlockerConfig" -> {
-                    val enabled = call.argument<Boolean>("enabled") ?: false
-                    val followSchedule = call.argument<Boolean>("followSchedule") ?: false
+                    val locked = AppShieldConfig.isStrictLockActive(this)
+                    val existingEnabled = prefs.getBoolean(AppShieldConfig.KEY_WEB_BLOCKER_ENABLED, false)
+                    val existingSites = AppShieldConfig.getBlockedWebsites(this)
+
+                    val reqEnabled = call.argument<Boolean>("enabled") ?: false
+                    val reqFollowSchedule = call.argument<Boolean>("followSchedule") ?: false
                     val rawSites = call.argument<List<String>>("blockedWebsites") ?: emptyList()
                     val normalized = rawSites.mapNotNull {
                         val norm = AppShieldConfig.normalizeWebsiteRule(it)
                         if (norm.isNotEmpty()) norm else null
                     }.toSet()
 
+                    val finalEnabled = if (locked && existingEnabled) true else reqEnabled
+                    val finalFollow = if (locked && existingEnabled) prefs.getBoolean(AppShieldConfig.KEY_WEB_BLOCKER_FOLLOW_SCHEDULE, false) else reqFollowSchedule
+                    val finalSites = if (locked) (existingSites + normalized) else normalized
+
                     prefs.edit()
-                        .putBoolean(AppShieldConfig.KEY_WEB_BLOCKER_ENABLED, enabled)
-                        .putBoolean(AppShieldConfig.KEY_WEB_BLOCKER_FOLLOW_SCHEDULE, followSchedule)
-                        .putStringSet(AppShieldConfig.KEY_BLOCKED_WEBSITES, normalized)
+                        .putBoolean(AppShieldConfig.KEY_WEB_BLOCKER_ENABLED, finalEnabled)
+                        .putBoolean(AppShieldConfig.KEY_WEB_BLOCKER_FOLLOW_SCHEDULE, finalFollow)
+                        .putStringSet(AppShieldConfig.KEY_BLOCKED_WEBSITES, finalSites)
                         .apply()
 
-                    result.success(normalized.sorted())
+                    result.success(finalSites.sorted())
                 }
 
                 // --- All-App Short-Video Blocker & Daily Scroll Limit ---
@@ -619,8 +706,12 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "saveShortsConfig" -> {
-                    val mode = call.argument<String>("mode") ?: "off"
-                    val dailyLimit = (call.argument<Int>("dailyLimit") ?: 10).coerceIn(1, 200)
+                    val locked = AppShieldConfig.isStrictLockActive(this)
+                    val existingMode = AppShieldConfig.getShortsMode(this)
+                    val existingLimit = AppShieldConfig.getShortsDailyLimit(this)
+
+                    val reqMode = call.argument<String>("mode") ?: "off"
+                    val reqLimit = (call.argument<Int>("dailyLimit") ?: 10).coerceIn(1, 200)
                     val yt = call.argument<Boolean>("youtubeShorts") ?: true
                     val ig = call.argument<Boolean>("instagramReels") ?: true
                     val fb = call.argument<Boolean>("facebookReels") ?: true
@@ -628,15 +719,18 @@ class MainActivity : FlutterActivity() {
                     val dedicated = call.argument<Boolean>("dedicatedShortApps") ?: true
                     val customApps = call.argument<List<String>>("customShortApps")?.toSet() ?: emptySet()
 
+                    val finalMode = if (locked && existingMode != "off" && reqMode == "off") existingMode else reqMode
+                    val finalLimit = if (locked && existingMode == "limit") minOf(existingLimit, reqLimit) else reqLimit
+
                     prefs.edit()
-                        .putString(AppShieldConfig.KEY_SHORTS_MODE, mode)
-                        .putInt(AppShieldConfig.KEY_SHORTS_DAILY_LIMIT, dailyLimit)
-                        .putBoolean(AppShieldConfig.KEY_SHORTS_YOUTUBE, yt)
-                        .putBoolean(AppShieldConfig.KEY_SHORTS_INSTAGRAM, ig)
-                        .putBoolean(AppShieldConfig.KEY_SHORTS_FACEBOOK, fb)
-                        .putBoolean(AppShieldConfig.KEY_SHORTS_SNAPCHAT, snap)
-                        .putBoolean(AppShieldConfig.KEY_SHORTS_DEDICATED, dedicated)
-                        .putStringSet(AppShieldConfig.KEY_SHORTS_CUSTOM_APPS, customApps)
+                        .putString(AppShieldConfig.KEY_SHORTS_MODE, finalMode)
+                        .putInt(AppShieldConfig.KEY_SHORTS_DAILY_LIMIT, finalLimit)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_YOUTUBE, if (locked) (prefs.getBoolean(AppShieldConfig.KEY_SHORTS_YOUTUBE, true) || yt) else yt)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_INSTAGRAM, if (locked) (prefs.getBoolean(AppShieldConfig.KEY_SHORTS_INSTAGRAM, true) || ig) else ig)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_FACEBOOK, if (locked) (prefs.getBoolean(AppShieldConfig.KEY_SHORTS_FACEBOOK, true) || fb) else fb)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_SNAPCHAT, if (locked) (prefs.getBoolean(AppShieldConfig.KEY_SHORTS_SNAPCHAT, false) || snap) else snap)
+                        .putBoolean(AppShieldConfig.KEY_SHORTS_DEDICATED, if (locked) (prefs.getBoolean(AppShieldConfig.KEY_SHORTS_DEDICATED, true) || dedicated) else dedicated)
+                        .putStringSet(AppShieldConfig.KEY_SHORTS_CUSTOM_APPS, if (locked) (AppShieldConfig.getShortsCustomApps(this) + customApps) else customApps)
                         .apply()
                     result.success(true)
                 }
@@ -846,6 +940,7 @@ class MainActivity : FlutterActivity() {
                         .putBoolean(FloatingOverlayService.KEY_CHARGING_ALERT_ENABLED, enabled)
                         .putInt(FloatingOverlayService.KEY_CHARGING_ALERT_TARGET, target)
                         .apply()
+                    FloatingOverlayService.syncState(this)
                     result.success(true)
                 }
 
@@ -1026,7 +1121,8 @@ class MainActivity : FlutterActivity() {
                         .putBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, enable)
                         .putFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, opacity)
                         .apply()
-                    FloatingOverlayService.instance?.updateDimOverlay()
+                    FloatingOverlayService.syncState(this)
+                    OverlayController.updateDimOverlay(this)
                     result.success(true)
                 }
 
@@ -1512,6 +1608,26 @@ class MainActivity : FlutterActivity() {
             "androidVersion" to Build.VERSION.RELEASE,
             "sdkInt" to Build.VERSION.SDK_INT,
             "uptime" to "${uptimeHours}h ${uptimeMins}m"
+        )
+    }
+
+    private fun isDeviceAdminActive(): Boolean {
+        return try {
+            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val comp = ComponentName(this, AzovynDeviceAdminReceiver::class.java)
+            dpm.isAdminActive(comp)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun buildStrictLockMap(): Map<String, Any> {
+        return mapOf(
+            "isActive" to AppShieldConfig.isStrictLockActive(this),
+            "untilMs" to AppShieldConfig.getStrictLockUntilMs(this),
+            "remainingSeconds" to AppShieldConfig.getStrictLockRemainingSeconds(this),
+            "blockUninstall" to AppShieldConfig.isStrictBlockUninstallEnabled(this),
+            "deviceAdminActive" to isDeviceAdminActive()
         )
     }
 }

@@ -12,11 +12,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
             val prefs = context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
-            val isEnabled = prefs.getBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, false)
-
-            if (isEnabled && Settings.canDrawOverlays(context)) {
-                FloatingOverlayService.startService(context)
-            }
+            FloatingOverlayService.syncState(context)
 
             if (prefs.getBoolean(WallpaperHelper.KEY_WP_ENABLED, false)) {
                 WallpaperHelper.scheduleAlarm(context)
