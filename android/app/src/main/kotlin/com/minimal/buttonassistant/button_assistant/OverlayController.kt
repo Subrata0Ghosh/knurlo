@@ -13,6 +13,8 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
@@ -25,6 +27,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -34,15 +37,13 @@ import androidx.core.app.NotificationCompat
 import kotlin.math.abs
 
 /**
- * Shared controller for the floating pill capsule, expanded quick action panel,
- * software Extra Dim overlay, and battery target alerts.
+ * Shared controller for the context-aware floating pill capsule, expanded quick action pad,
+ * software Extra Dim overlay, cross-app Keep Screen Awake window, and battery target alerts.
  *
  * Uses [WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY] whenever
  * [ButtonAccessibilityService] is active so Android OS does NOT post the
- * "Azovyn is displaying over other apps" system notification, and so overlays can
- * stay active with zero persistent notifications when the user switches off the
- * quick-controls notification. Falls back to TYPE_APPLICATION_OVERLAY if only
- * SYSTEM_ALERT_WINDOW is available.
+ * "displaying over other apps" system notification, and falls back cleanly to
+ * TYPE_APPLICATION_OVERLAY when only SYSTEM_ALERT_WINDOW is available.
  */
 object OverlayController {
 
@@ -58,6 +59,9 @@ object OverlayController {
     private var dimOverlayView: View? = null
     private var dimWindowManager: WindowManager? = null
 
+    private var keepAwakeOverlayView: View? = null
+    private var keepAwakeWindowManager: WindowManager? = null
+
     private var pillParams: WindowManager.LayoutParams? = null
     private var activeLayoutType: Int = -1
 
@@ -65,13 +69,27 @@ object OverlayController {
     private var isDocked = false
     private var isTemporarilyHidden = false
     private var isPaymentShieldActive = false
+    private var isManualKeepAwake = false
+    private var isTorchOnOverlay = false
+    private var currentForegroundPkg: String = ""
+    private var lastAppliedProfileKey: String = ""
     private var lastChargingNotifiedLevel = -1
-    private var batteryReceiverRegistered = false
+    private var systemReceiversRegistered = false
 
-    private val batteryReceiver = object : BroadcastReceiver() {
+    private val systemEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val ctx = context ?: appContext ?: return
             if (intent == null) return
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                // Screen turned off: reset transient expanded UI and temporary keep-awake safely.
+                handler.post {
+                    collapseActionPanel(ctx)
+                    isManualKeepAwake = false
+                    removeKeepAwakeOverlayView()
+                }
+                return
+            }
+            if (intent.action != Intent.ACTION_BATTERY_CHANGED) return
             val prefs = ctx.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
             if (!prefs.getBoolean(FloatingOverlayService.KEY_CHARGING_ALERT_ENABLED, false)) return
 
@@ -108,12 +126,81 @@ object OverlayController {
         refreshOverlaysForCurrentState(ctx)
     }
 
+    private val pendingPackageSwitchRunnable = Runnable {
+        val ctx = appContext ?: return@Runnable
+        val res = ContextProfileConfig.resolveForPackage(ctx, currentForegroundPkg)
+        val profileKey = "${res.source}:${res.profile.packageName}:${res.hideFloatingPill}:${res.suppressAllOverlays}:${res.profile.pillSize}:${res.profile.activeOpacity}:${res.profile.autoExtraDim}:${res.profile.autoKeepAwake}"
+        if (profileKey != lastAppliedProfileKey || floatingPillView == null) {
+            lastAppliedProfileKey = profileKey
+            refreshOverlaysForCurrentState(ctx, forceRebuild = true)
+        }
+    }
+
     fun isOverlayActive(context: Context): Boolean {
         val prefs = context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
         val serviceEnabled = prefs.getBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, false)
         return floatingPillView != null ||
             FloatingOverlayService.isServiceRunning ||
             (serviceEnabled && ButtonAccessibilityService.isRunning())
+    }
+
+    fun isPillViewAttached(): Boolean = floatingPillView != null
+
+    fun isTemporarilyHiddenNow(): Boolean = isTemporarilyHidden
+
+    fun getCurrentForegroundPackage(): String = currentForegroundPkg
+
+    fun getOverlayModeLabel(): String {
+        return when (activeLayoutType) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY -> "Accessibility Overlay"
+            -1 -> "Inactive"
+            else -> "System Alert Overlay"
+        }
+    }
+
+    fun isKeepAwakeActive(): Boolean = keepAwakeOverlayView != null || isManualKeepAwake
+
+    fun setManualKeepAwake(context: Context, enable: Boolean) {
+        val appCtx = context.applicationContext
+        handler.post {
+            appContext = appCtx
+            isManualKeepAwake = enable
+            updateKeepAwakeOverlay(appCtx)
+        }
+    }
+
+    fun isTorchOn(): Boolean = isTorchOnOverlay
+
+    fun setOverlayTorch(context: Context, enable: Boolean? = null): Boolean {
+        val appCtx = context.applicationContext
+        val target = enable ?: !isTorchOnOverlay
+        return try {
+            val cm = appCtx.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: cm.cameraIdList.firstOrNull()
+            if (cameraId != null) {
+                cm.setTorchMode(cameraId, target)
+                isTorchOnOverlay = target
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            ReliabilityEngine.recordError(appCtx, "flashlight", e.localizedMessage ?: "Torch toggle failed")
+            false
+        }
+    }
+
+    fun onForegroundPackageChanged(context: Context, packageName: String) {
+        val appCtx = context.applicationContext
+        handler.post {
+            appContext = appCtx
+            if (packageName == currentForegroundPkg) return@post
+            currentForegroundPkg = packageName
+            handler.removeCallbacks(pendingPackageSwitchRunnable)
+            handler.postDelayed(pendingPackageSwitchRunnable, 110L)
+        }
     }
 
     fun onAccessibilityConnected(service: ButtonAccessibilityService) {
@@ -129,10 +216,10 @@ object OverlayController {
         handler.post {
             val appCtx = context.applicationContext
             appContext = appCtx
-            // Views attached via the dying Accessibility WindowManager must be cleared
             collapseActionPanel(appCtx)
             removePillView()
             removeDimOverlayView()
+            removeKeepAwakeOverlayView()
             FloatingOverlayService.syncState(appCtx)
             if (FloatingOverlayService.isServiceRunning) {
                 refreshOverlaysForCurrentState(appCtx, forceRebuild = true)
@@ -155,7 +242,6 @@ object OverlayController {
         handler.post {
             val appCtx = context.applicationContext
             if (ButtonAccessibilityService.isRunning()) {
-                // Hand back cleanly to TYPE_ACCESSIBILITY_OVERLAY without interrupting user controls
                 refreshOverlaysForCurrentState(appCtx, forceRebuild = true)
             } else {
                 unregisterBatteryReceiver(appCtx)
@@ -163,6 +249,7 @@ object OverlayController {
                 collapseActionPanel(appCtx)
                 removePillView()
                 removeDimOverlayView()
+                removeKeepAwakeOverlayView()
             }
         }
     }
@@ -254,6 +341,21 @@ object OverlayController {
             collapseActionPanel(appCtx)
             removePillView()
             removeDimOverlayView()
+            removeKeepAwakeOverlayView()
+            return
+        }
+
+        val resolution = if (currentForegroundPkg.isNotBlank()) {
+            ContextProfileConfig.resolveForPackage(appCtx, currentForegroundPkg)
+        } else {
+            ContextProfileConfig.resolveForPackage(appCtx, ContextProfileConfig.DEFAULT_PACKAGE)
+        }
+
+        if (resolution.suppressAllOverlays) {
+            collapseActionPanel(appCtx)
+            removePillView()
+            removeDimOverlayView()
+            removeKeepAwakeOverlayView()
             return
         }
 
@@ -262,31 +364,46 @@ object OverlayController {
         if (forceRebuild || typeChanged) {
             collapseActionPanel(appCtx)
             removePillView()
-            if (typeChanged) removeDimOverlayView()
+            if (typeChanged) {
+                removeDimOverlayView()
+                removeKeepAwakeOverlayView()
+            }
         }
 
         val serviceEnabled = prefs.getBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, false)
-        if (serviceEnabled && !isTemporarilyHidden && target != null) {
+        if (serviceEnabled && !isTemporarilyHidden && !resolution.hideFloatingPill && target != null) {
             if (floatingPillView == null) {
-                initFloatingPill(appCtx, prefs, target.first, target.second)
+                initFloatingPill(appCtx, prefs, target.first, target.second, resolution.profile)
             }
         } else {
+            collapseActionPanel(appCtx)
             removePillView()
         }
 
-        updateDimOverlay(appCtx)
+        updateDimOverlay(appCtx, resolution)
+        updateKeepAwakeOverlay(appCtx, resolution)
     }
 
-    fun updateDimOverlay(context: Context) {
+    fun updateDimOverlay(context: Context, resolution: EffectiveProfileResolution? = null) {
         val appCtx = context.applicationContext
         appContext = appCtx
         val prefs = appCtx.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
         val manualPause = AppShieldConfig.isManualPaymentPauseActive(appCtx)
-        val enabled = prefs.getBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, false) &&
-            !isPaymentShieldActive &&
-            !manualPause
+        val res = resolution ?: ContextProfileConfig.resolveForPackage(appCtx, currentForegroundPkg)
+        if (isPaymentShieldActive || manualPause || res.suppressAllOverlays) {
+            removeDimOverlayView()
+            return
+        }
 
-        val opacity = prefs.getFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, 0.35f)
+        val manualDimEnabled = prefs.getBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, false)
+        val profileDimEnabled = res.profile.autoExtraDim
+        val enabled = manualDimEnabled || profileDimEnabled
+        val opacity = if (manualDimEnabled) {
+            prefs.getFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, 0.35f)
+        } else {
+            res.profile.extraDimOpacity.toFloat()
+        }
+
         val target = resolveOverlayTarget(appCtx)
         if (enabled && target != null) {
             val (wm, layoutType) = target
@@ -310,7 +427,8 @@ object OverlayController {
                     wm.addView(view, params)
                     dimOverlayView = view
                     dimWindowManager = wm
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    ReliabilityEngine.recordOverlayError(appCtx, e.localizedMessage ?: "Extra Dim attach failed")
                 }
             } else {
                 val params = dimOverlayView?.layoutParams as? WindowManager.LayoutParams
@@ -324,6 +442,45 @@ object OverlayController {
             }
         } else {
             removeDimOverlayView()
+        }
+    }
+
+    private fun updateKeepAwakeOverlay(context: Context, resolution: EffectiveProfileResolution? = null) {
+        val appCtx = context.applicationContext
+        val manualPause = AppShieldConfig.isManualPaymentPauseActive(appCtx)
+        val res = resolution ?: ContextProfileConfig.resolveForPackage(appCtx, currentForegroundPkg)
+        val shouldKeepAwake = !isPaymentShieldActive &&
+            !manualPause &&
+            !res.suppressAllOverlays &&
+            (isManualKeepAwake || res.profile.autoKeepAwake)
+
+        val target = resolveOverlayTarget(appCtx)
+        if (shouldKeepAwake && target != null) {
+            val (wm, layoutType) = target
+            if (keepAwakeOverlayView == null) {
+                val params = WindowManager.LayoutParams(
+                    1,
+                    1,
+                    layoutType,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    alpha = 0f
+                }
+                val view = View(appCtx)
+                try {
+                    wm.addView(view, params)
+                    keepAwakeOverlayView = view
+                    keepAwakeWindowManager = wm
+                } catch (e: Exception) {
+                    ReliabilityEngine.recordError(appCtx, "keep_awake", e.localizedMessage ?: "Keep Awake window failed")
+                }
+            }
+        } else {
+            removeKeepAwakeOverlayView()
         }
     }
 
@@ -347,21 +504,25 @@ object OverlayController {
     }
 
     private fun ensureBatteryReceiverRegistered(context: Context) {
-        if (batteryReceiverRegistered) return
+        if (systemReceiversRegistered) return
         try {
-            context.registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            batteryReceiverRegistered = true
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            context.registerReceiver(systemEventReceiver, filter)
+            systemReceiversRegistered = true
         } catch (_: Exception) {
         }
     }
 
     private fun unregisterBatteryReceiver(context: Context) {
-        if (!batteryReceiverRegistered) return
+        if (!systemReceiversRegistered) return
         try {
-            context.unregisterReceiver(batteryReceiver)
+            context.unregisterReceiver(systemEventReceiver)
         } catch (_: Exception) {
         }
-        batteryReceiverRegistered = false
+        systemReceiversRegistered = false
     }
 
     private fun hideOverlayTemporarily(context: Context) {
@@ -393,20 +554,38 @@ object OverlayController {
         return pos == "nav_left" || pos == "nav_center" || pos == "nav_right"
     }
 
-    private fun getPillDimensionsDp(prefs: SharedPreferences, pos: String): Pair<Int, Int> {
-        val sizePref = prefs.getString(FloatingOverlayService.KEY_PILL_SIZE, "medium") ?: "medium"
+    private fun getPillDimensionsDp(prefs: SharedPreferences, pos: String, profileOverride: AppControlProfile? = null): Pair<Int, Int> {
+        val rawSize = profileOverride?.pillSize?.takeIf { it != "inherit" && it.isNotBlank() }
+            ?: prefs.getString(FloatingOverlayService.KEY_PILL_SIZE, "medium")
+            ?: "medium"
         return if (isNavBarPosition(pos)) {
-            when (sizePref) {
+            when (rawSize) {
                 "small" -> Pair(66, 30)
                 "large" -> Pair(94, 40)
                 else -> Pair(80, 34)
             }
         } else {
-            when (sizePref) {
+            when (rawSize) {
                 "small" -> Pair(32, 68)
                 "large" -> Pair(44, 92)
                 else -> Pair(38, 80)
             }
+        }
+    }
+
+    private fun getSafeWindowInsets(wm: WindowManager): IntArray {
+        // [left, top, right, bottom]
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val insets = wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                intArrayOf(insets.left, insets.top, insets.right, insets.bottom)
+            } catch (_: Exception) {
+                intArrayOf(0, 0, 0, 0)
+            }
+        } else {
+            intArrayOf(0, 0, 0, 0)
         }
     }
 
@@ -415,18 +594,26 @@ object OverlayController {
         context: Context,
         prefs: SharedPreferences,
         wm: WindowManager,
-        layoutType: Int
+        layoutType: Int,
+        profile: AppControlProfile? = null
     ) {
+        if (floatingPillView != null) {
+            removePillView()
+        }
         val screenWidth = getScreenWidth(context, wm)
         val screenHeight = getScreenHeight(context, wm)
+        val safeInsets = getSafeWindowInsets(wm)
         val pos = getPillPosition(prefs)
-        val (widthDp, heightDp) = getPillDimensionsDp(prefs, pos)
+        val (widthDp, heightDp) = getPillDimensionsDp(prefs, pos, profile)
         val widthPx = dpToPx(context, widthDp)
         val heightPx = dpToPx(context, heightDp)
 
         val navBottomMarginDp = prefs.getInt(FloatingOverlayService.KEY_NAV_BOTTOM_MARGIN_DP, 10).coerceIn(0, 64)
         val edgeYPercent = prefs.getFloat(FloatingOverlayService.KEY_EDGE_Y_PERCENT, 0.36f).coerceIn(0.08f, 0.85f)
         val savedY = prefs.getInt(FloatingOverlayService.KEY_LAST_Y, (screenHeight * edgeYPercent).toInt())
+
+        val minTop = maxOf(dpToPx(context, 24), safeInsets[1] + dpToPx(context, 8))
+        val minBottom = maxOf(dpToPx(context, 24), safeInsets[3] + dpToPx(context, 8))
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -436,25 +623,32 @@ object OverlayController {
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
             if (isNavBarPosition(pos)) {
                 gravity = Gravity.BOTTOM or Gravity.START
                 x = when (pos) {
-                    "nav_left" -> dpToPx(context, 14)
+                    "nav_left" -> dpToPx(context, 14) + safeInsets[0]
                     "nav_center" -> (screenWidth - widthPx) / 2
-                    else -> screenWidth - widthPx - dpToPx(context, 14)
+                    else -> screenWidth - widthPx - dpToPx(context, 14) - safeInsets[2]
                 }
                 y = dpToPx(context, navBottomMarginDp)
             } else {
                 gravity = Gravity.TOP or Gravity.START
-                x = if (pos == "right_edge") screenWidth - widthPx else 0
+                x = if (pos == "right_edge") {
+                    (screenWidth - widthPx - safeInsets[2]).coerceAtLeast(0)
+                } else {
+                    safeInsets[0]
+                }
                 y = savedY.coerceIn(
-                    dpToPx(context, 36),
-                    (screenHeight - heightPx - dpToPx(context, 40)).coerceAtLeast(dpToPx(context, 40))
+                    minTop,
+                    (screenHeight - heightPx - minBottom).coerceAtLeast(minTop)
                 )
             }
         }
 
-        val pill = createPillView(context, prefs, pos)
+        val pill = createPillView(context, prefs, pos, profile)
         pillParams = params
         floatingPillView = pill
         pillWindowManager = wm
@@ -463,17 +657,24 @@ object OverlayController {
 
         try {
             wm.addView(pill, params)
+            ReliabilityEngine.recordOverlayAttached(context)
             resetIdleTimer()
         } catch (e: Exception) {
             e.printStackTrace()
+            ReliabilityEngine.recordOverlayError(context, e.localizedMessage ?: "WindowManager addView failed")
             floatingPillView = null
             pillWindowManager = null
         }
     }
 
-    private fun createPillView(context: Context, prefs: SharedPreferences, pos: String): View {
+    private fun createPillView(
+        context: Context,
+        prefs: SharedPreferences,
+        pos: String,
+        profile: AppControlProfile? = null
+    ): View {
         val isNav = isNavBarPosition(pos)
-        val (widthDp, heightDp) = getPillDimensionsDp(prefs, pos)
+        val (widthDp, heightDp) = getPillDimensionsDp(prefs, pos, profile)
         val widthPx = dpToPx(context, widthDp)
         val heightPx = dpToPx(context, heightDp)
 
@@ -484,11 +685,15 @@ object OverlayController {
             setPadding(dpToPx(context, 5), dpToPx(context, 5), dpToPx(context, 5), dpToPx(context, 5))
         }
 
+        val hasCustomAppProfile = profile != null && profile.packageName != ContextProfileConfig.DEFAULT_PACKAGE
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpToPx(context, 14).toFloat()
             setColor(Color.parseColor("#EE161714"))
-            setStroke(dpToPx(context, 1), Color.parseColor("#88F06438"))
+            setStroke(
+                dpToPx(context, 1),
+                Color.parseColor(if (hasCustomAppProfile) "#AA57B882" else "#88F06438")
+            )
         }
         frame.background = bg
 
@@ -501,7 +706,7 @@ object OverlayController {
         val dot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#B5AEA1"))
+                setColor(Color.parseColor(if (hasCustomAppProfile) "#57B882" else "#B5AEA1"))
             }
             layoutParams = LinearLayout.LayoutParams(dpToPx(context, 3), dpToPx(context, 3)).apply {
                 if (isNav) {
@@ -524,7 +729,11 @@ object OverlayController {
         frame.addView(dot)
         frame.addView(volIcon)
 
-        val activeOpacity = prefs.getFloat(FloatingOverlayService.KEY_ACTIVE_OPACITY, 0.88f)
+        val activeOpacity = if (profile != null && profile.activeOpacity >= 0.25) {
+            profile.activeOpacity.toFloat().coerceIn(0.3f, 1.0f)
+        } else {
+            prefs.getFloat(FloatingOverlayService.KEY_ACTIVE_OPACITY, 0.88f)
+        }
         frame.alpha = activeOpacity
 
         return frame
@@ -840,15 +1049,27 @@ object OverlayController {
         }
         card.layoutParams = cardLayoutParams
 
+        val resolution = if (currentForegroundPkg.isNotBlank()) {
+            ContextProfileConfig.resolveForPackage(context, currentForegroundPkg)
+        } else {
+            ContextProfileConfig.resolveForPackage(context, ContextProfileConfig.DEFAULT_PACKAGE)
+        }
+        val activeProfile = resolution.profile
+        val isCustomApp = activeProfile.packageName != ContextProfileConfig.DEFAULT_PACKAGE
+
         val headerRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dpToPx(context, 4), 0, dpToPx(context, 4), dpToPx(context, 10))
         }
         val headerTitle = TextView(context).apply {
-            text = "Knurlo Controls"
-            textSize = 13f
-            setTextColor(Color.parseColor("#B5AEA1"))
+            text = if (isCustomApp) {
+                "${activeProfile.appName} • ${activeProfile.preset.uppercase()}"
+            } else {
+                "Knurlo Controls"
+            }
+            textSize = 12.5f
+            setTextColor(Color.parseColor(if (isCustomApp) "#57B882" else "#B5AEA1"))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f)
         }
         val closeBtn = ImageView(context).apply {
@@ -861,150 +1082,165 @@ object OverlayController {
         headerRow.addView(closeBtn)
         card.addView(headerRow)
 
-        val showLock = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_LOCK, true)
-        val showPower = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_POWER, true)
-        val showVol = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_VOLUME, true)
-        val showShot = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_SCREENSHOT, true)
-        val showPaySafe = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, true)
-        val showHide = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, true)
-
-        if (showLock || showPower) {
-            val powerRow = LinearLayout(context).apply {
+        val enabledActions = activeProfile.actions.filter { it.enabled }
+        val rows = enabledActions.chunked(3)
+        for ((rowIdx, rowItems) in rows.withIndex()) {
+            val rowLayout = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                setPadding(0, dpToPx(context, 2), 0, dpToPx(context, 8))
-            }
-            if (showLock) {
-                powerRow.addView(
-                    createActionButton(
-                        context = context,
-                        iconRes = R.drawable.ic_lock,
-                        label = "Lock Screen",
-                        accentColor = Color.parseColor("#F06438"),
-                        bgColor = Color.parseColor("#252822")
-                    ) {
-                        collapseActionPanel(context)
-                        NotificationActionReceiver.triggerHapticFeedback(context)
-                        ButtonAccessibilityService.instance?.lockScreen()
-                    }
+                setPadding(
+                    0,
+                    dpToPx(context, 2),
+                    0,
+                    dpToPx(context, if (rowIdx == rows.lastIndex) 2 else 8)
                 )
             }
-            if (showPower) {
-                powerRow.addView(
-                    createActionButton(
-                        context = context,
-                        iconRes = R.drawable.ic_power,
-                        label = "Power Menu",
-                        accentColor = Color.parseColor("#EF6B73"),
-                        bgColor = Color.parseColor("#282020")
-                    ) {
-                        collapseActionPanel(context)
-                        NotificationActionReceiver.triggerHapticFeedback(context)
-                        ButtonAccessibilityService.instance?.showPowerMenu()
-                    }
+            for (actionItem in rowItems) {
+                rowLayout.addView(
+                    buildDynamicActionButton(context, prefs, audioManager, actionItem.id)
                 )
             }
-            card.addView(powerRow)
+            card.addView(rowLayout)
         }
 
-        if (showVol) {
-            val volRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
+        if (enabledActions.isEmpty()) {
+            val emptyHint = TextView(context).apply {
+                text = "All actions disabled for this profile."
+                textSize = 12f
                 gravity = Gravity.CENTER
-                setPadding(0, dpToPx(context, 2), 0, dpToPx(context, 8))
+                setTextColor(Color.parseColor("#B5AEA1"))
+                setPadding(0, dpToPx(context, 12), 0, dpToPx(context, 12))
             }
-            volRow.addView(
-                createActionButton(
-                    context = context,
-                    iconRes = R.drawable.ic_vol_down,
-                    label = "Vol -",
-                    accentColor = Color.parseColor("#F0ECE1"),
-                    bgColor = Color.parseColor("#252822")
-                ) {
-                    adjustVolumeStep(context, raise = false)
-                }
-            )
-            volRow.addView(
-                createActionButton(
-                    context = context,
-                    iconRes = R.drawable.ic_vol_up,
-                    label = "Vol +",
-                    accentColor = Color.parseColor("#F06438"),
-                    bgColor = Color.parseColor("#252822")
-                ) {
-                    adjustVolumeStep(context, raise = true)
-                }
-            )
-            volRow.addView(
-                createActionButton(
-                    context = context,
-                    iconRes = R.drawable.ic_vol_mute,
-                    label = "Mute",
-                    accentColor = Color.parseColor("#E3A857"),
-                    bgColor = Color.parseColor("#27241D")
-                ) {
-                    NotificationActionReceiver.triggerHapticFeedback(context)
-                    audioManager.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
-                }
-            )
-            card.addView(volRow)
-        }
-
-        if (showShot || showPaySafe || showHide) {
-            val utilityRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-                setPadding(0, dpToPx(context, 2), 0, dpToPx(context, 2))
-            }
-            if (showShot) {
-                utilityRow.addView(
-                    createActionButton(
-                        context = context,
-                        iconRes = R.drawable.ic_screenshot,
-                        label = "Shot",
-                        accentColor = Color.parseColor("#57B882"),
-                        bgColor = Color.parseColor("#1D2721")
-                    ) {
-                        collapseActionPanel(context)
-                        NotificationActionReceiver.triggerHapticFeedback(context)
-                        ButtonAccessibilityService.instance?.takeScreenshot()
-                    }
-                )
-            }
-            if (showPaySafe) {
-                utilityRow.addView(
-                    createActionButton(
-                        context = context,
-                        iconRes = android.R.drawable.ic_lock_idle_lock,
-                        label = "Pay Safe",
-                        accentColor = Color.parseColor("#5E86D6"),
-                        bgColor = Color.parseColor("#1D232E")
-                    ) {
-                        collapseActionPanel(context)
-                        pauseForPayment(context, 5)
-                    }
-                )
-            }
-            if (showHide) {
-                utilityRow.addView(
-                    createActionButton(
-                        context = context,
-                        iconRes = android.R.drawable.ic_lock_power_off,
-                        label = "Hide 30m",
-                        accentColor = Color.parseColor("#B5AEA1"),
-                        bgColor = Color.parseColor("#252822")
-                    ) {
-                        collapseActionPanel(context)
-                        hideOverlayTemporarily(context)
-                        handler.postDelayed({ restoreOverlay(context) }, 30 * 60 * 1000L)
-                    }
-                )
-            }
-            card.addView(utilityRow)
+            card.addView(emptyHint)
         }
 
         root.addView(card)
         return root
+    }
+
+    private fun buildDynamicActionButton(
+        context: Context,
+        prefs: SharedPreferences,
+        audioManager: AudioManager,
+        actionId: String
+    ): View {
+        val dimActive = prefs.getBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, false)
+        val awakeActive = isKeepAwakeActive()
+        val torchActive = isTorchOnOverlay
+
+        return when (actionId) {
+            "lock" -> createActionButton(
+                context, R.drawable.ic_lock, "Lock",
+                Color.parseColor("#F06438"), Color.parseColor("#252822")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.lockScreen()
+            }
+            "power" -> createActionButton(
+                context, R.drawable.ic_power, "Power",
+                Color.parseColor("#EF6B73"), Color.parseColor("#282020")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.showPowerMenu()
+            }
+            "screenshot" -> createActionButton(
+                context, R.drawable.ic_screenshot, "Shot",
+                Color.parseColor("#57B882"), Color.parseColor("#1D2721")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.takeScreenshot()
+            }
+            "volume_down" -> createActionButton(
+                context, R.drawable.ic_vol_down, "Vol -",
+                Color.parseColor("#F0ECE1"), Color.parseColor("#252822")
+            ) {
+                adjustVolumeStep(context, raise = false)
+            }
+            "volume_up" -> createActionButton(
+                context, R.drawable.ic_vol_up, "Vol +",
+                Color.parseColor("#F06438"), Color.parseColor("#252822")
+            ) {
+                adjustVolumeStep(context, raise = true)
+            }
+            "volume_mute" -> createActionButton(
+                context, R.drawable.ic_vol_mute, "Mute",
+                Color.parseColor("#E3A857"), Color.parseColor("#27241D")
+            ) {
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                audioManager.adjustVolume(AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+            }
+            "volume_panel" -> createActionButton(
+                context, R.drawable.ic_vol_up, "Panel",
+                Color.parseColor("#5E86D6"), Color.parseColor("#1D232E")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        context.startActivity(Intent(Settings.Panel.ACTION_VOLUME).apply {
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        })
+                    } catch (_: Exception) {
+                        audioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                    }
+                } else {
+                    audioManager.adjustVolume(AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+                }
+            }
+            "extra_dim" -> createActionButton(
+                context,
+                android.R.drawable.ic_menu_view,
+                if (dimActive) "Dim ON" else "Extra Dim",
+                Color.parseColor(if (dimActive) "#C792F5" else "#B5AEA1"),
+                Color.parseColor(if (dimActive) "#2B2135" else "#252822")
+            ) {
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                val next = !prefs.getBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, false)
+                prefs.edit().putBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, next).apply()
+                updateDimOverlay(context)
+                collapseActionPanel(context)
+            }
+            "keep_awake" -> createActionButton(
+                context,
+                android.R.drawable.ic_menu_recent_history,
+                if (awakeActive) "Awake ON" else "Awake",
+                Color.parseColor(if (awakeActive) "#57B882" else "#B5AEA1"),
+                Color.parseColor(if (awakeActive) "#1D2721" else "#252822")
+            ) {
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                setManualKeepAwake(context, !awakeActive)
+                collapseActionPanel(context)
+            }
+            "flashlight" -> createActionButton(
+                context,
+                android.R.drawable.ic_menu_compass,
+                if (torchActive) "Torch ON" else "Torch",
+                Color.parseColor(if (torchActive) "#E3A857" else "#B5AEA1"),
+                Color.parseColor(if (torchActive) "#2A2417" else "#252822")
+            ) {
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                setOverlayTorch(context)
+                collapseActionPanel(context)
+            }
+            "pay_safe" -> createActionButton(
+                context, android.R.drawable.ic_lock_idle_lock, "Pay Safe",
+                Color.parseColor("#5E86D6"), Color.parseColor("#1D232E")
+            ) {
+                collapseActionPanel(context)
+                pauseForPayment(context, 5)
+            }
+            else -> createActionButton(
+                context, android.R.drawable.ic_lock_power_off, "Hide 30m",
+                Color.parseColor("#B5AEA1"), Color.parseColor("#252822")
+            ) {
+                collapseActionPanel(context)
+                hideOverlayTemporarily(context)
+                handler.postDelayed({ restoreOverlay(context) }, 30 * 60 * 1000L)
+            }
+        }
     }
 
     private fun createActionButton(
@@ -1073,6 +1309,17 @@ object OverlayController {
             }
             dimOverlayView = null
             dimWindowManager = null
+        }
+    }
+
+    private fun removeKeepAwakeOverlayView() {
+        keepAwakeOverlayView?.let {
+            try {
+                keepAwakeWindowManager?.removeView(it)
+            } catch (_: Exception) {
+            }
+            keepAwakeOverlayView = null
+            keepAwakeWindowManager = null
         }
     }
 

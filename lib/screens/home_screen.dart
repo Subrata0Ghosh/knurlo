@@ -6,8 +6,11 @@ import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
+import 'action_history_screen.dart';
+import 'app_profiles_screen.dart';
 import 'blocker_screen.dart';
 import 'control_screen.dart';
+import 'diagnostics_screen.dart';
 import 'focus_timer_screen.dart';
 import 'permission_centre_screen.dart';
 import 'power_tools_screen.dart';
@@ -29,7 +32,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   int _selectedTabIndex = 0;
   final Set<int> _visitedTabs = {0};
-  bool _isLoading = true;
 
   Map<String, bool> _permissions = {};
   SmartModeId? _activeMode;
@@ -52,6 +54,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _activeSchedulesCount = 0;
   int _batteryLevel = 100;
   bool _isBatteryCharging = false;
+  int _contextProfilesCount = 0;
 
   @override
   void initState() {
@@ -78,10 +81,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       await _settings.load();
       await _refreshDashboard();
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
+    } catch (_) {}
   }
 
   Future<void> _refreshDashboard() async {
@@ -96,6 +96,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final payCfg = await NativeBridge.getPaymentShieldConfig();
       final wallCfg = await NativeBridge.getWallpaperConfig();
       final bat = await NativeBridge.getBatteryInfo();
+      final profilesCfg = await NativeBridge.getAppProfilesConfig();
 
       final prefs = await SharedPreferences.getInstance();
       final now = DateTime.now();
@@ -140,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _wallpaperEnabled = (wallCfg['enabled'] as bool?) ?? false;
           _batteryLevel = (bat['level'] as int?) ?? 100;
           _isBatteryCharging = (bat['isCharging'] as bool?) ?? false;
+          _contextProfilesCount = ((profilesCfg['profiles'] as List?) ?? []).length;
         });
       }
     } catch (_) {}
@@ -182,18 +184,160 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _refreshDashboard();
   }
 
-  Future<void> _onModeTapped(SmartModeDescriptor desc) async {
-    if (desc.id == SmartModeId.custom) {
-      final shouldEdit = _activeMode == SmartModeId.custom ? false : await _showCustomModeSheet();
-      if (shouldEdit == false && _activeMode == SmartModeId.custom) {
-        await SmartModeController.clearActiveMode();
-        setState(() => _activeMode = null);
-        return;
-      }
-    } else if (_activeMode == desc.id) {
-      await SmartModeController.clearActiveMode();
-      setState(() => _activeMode = null);
+  Future<void> _deactivateActiveModeWithFeedback() async {
+    final report = await SmartModeController.deactivateActiveMode();
+    await _refreshDashboard();
+    if (!mounted) return;
+    if (report == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Active mode cleared'), duration: Duration(seconds: 2)),
+      );
       return;
+    }
+    final summary = <String>[
+      if (report.restored.isNotEmpty) 'Restored: ${report.restored.length}',
+      if (report.skippedManual.isNotEmpty) 'Kept manual: ${report.skippedManual.length}',
+    ].join(' • ');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(summary.isEmpty ? 'Mode safely deactivated' : summary),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  Future<bool> _showModePreviewSheet(SmartModeDescriptor desc) async {
+    final preview = await SmartModeController.previewModeChanges(desc.id);
+    if (!mounted) return false;
+    final c = AppTheme.of(context);
+    final accent = desc.id == SmartModeId.payment ? c.cobalt : c.signal;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Icon(desc.icon, color: accent, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Activate ${desc.name} Mode?', style: AppTheme.editorialDisplay(ctx, size: 20)),
+                      Text(desc.subtitle, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: c.background,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: c.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('PLANNED CHANGES', style: AppTheme.studioLabel(ctx, size: 10, color: accent)),
+                  const SizedBox(height: 8),
+                  ...preview.items.map((item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 7),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              item.missingPermission != null
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.check_circle_outline_rounded,
+                              size: 15,
+                              color: item.missingPermission != null ? c.ochre : c.sage,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(item.label,
+                                      style: TextStyle(
+                                          fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                                  Text(
+                                    item.missingPermission != null
+                                        ? '${item.changeDescription} (Needs ${item.missingPermission})'
+                                        : item.changeDescription,
+                                    style: TextStyle(fontSize: 11, color: c.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )),
+                  const Divider(height: 12),
+                  Text(
+                    'Safe Restore: Reverts unchanged settings when turned off while preserving any edits you make manually later.',
+                    style: TextStyle(fontSize: 11, color: c.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: GradientPillButton(
+                    label: 'Activate ${desc.name}',
+                    icon: Icons.play_arrow_rounded,
+                    onPressed: () => Navigator.pop(ctx, true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    return confirmed ?? false;
+  }
+
+  Future<void> _onModeTapped(SmartModeDescriptor desc) async {
+    if (_activeMode == desc.id) {
+      await _deactivateActiveModeWithFeedback();
+      return;
+    }
+    if (desc.id == SmartModeId.custom) {
+      final shouldProceed = await _showCustomModeSheet();
+      if (shouldProceed != true) return;
+    } else {
+      final shouldProceed = await _showModePreviewSheet(desc);
+      if (!shouldProceed) return;
     }
 
     final result = await SmartModeController.activateMode(desc.id);
@@ -330,27 +474,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
-    if (_isLoading) {
-      return Scaffold(
-        body: Center(child: CircularProgressIndicator(color: c.signal)),
-      );
-    }
+
+    final tabPages = [
+      _buildHomeTab(c),
+      _visitedTabs.contains(1)
+          ? ControlScreen(themeController: _themeController, onStateChanged: _refreshDashboard)
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(2)
+          ? FocusTimerScreen(themeController: _themeController)
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(3)
+          ? PowerToolsScreen(themeController: _themeController)
+          : const SizedBox.shrink(),
+    ];
 
     return Scaffold(
-      body: IndexedStack(
-        index: _selectedTabIndex,
-        children: [
-          _buildHomeTab(c),
-          _visitedTabs.contains(1)
-              ? ControlScreen(themeController: _themeController, onStateChanged: _refreshDashboard)
-              : const SizedBox.shrink(),
-          _visitedTabs.contains(2)
-              ? FocusTimerScreen(themeController: _themeController)
-              : const SizedBox.shrink(),
-          _visitedTabs.contains(3)
-              ? PowerToolsScreen(themeController: _themeController)
-              : const SizedBox.shrink(),
-        ],
+      body: TweenAnimationBuilder<double>(
+        key: ValueKey<int>(_selectedTabIndex),
+        tween: Tween<double>(begin: 0.0, end: 1.0),
+        duration: const Duration(milliseconds: 230),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, child) {
+          return Opacity(
+            opacity: 0.55 + (0.45 * t),
+            child: Transform.translate(
+              offset: Offset((1.0 - t) * 14.0, 0),
+              child: child,
+            ),
+          );
+        },
+        child: IndexedStack(
+          index: _selectedTabIndex,
+          children: tabPages,
+        ),
       ),
       bottomNavigationBar: StudioBottomDock(
         selectedIndex: _selectedTabIndex,
@@ -362,10 +518,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           if (idx == 0) _refreshDashboard();
         },
         items: [
-          (code: '01', label: 'Home', icon: Icons.grid_goldenratio_rounded, activeColor: c.textPrimary),
-          (code: '02', label: 'Control', icon: Icons.tune_rounded, activeColor: c.signal),
-          (code: '03', label: 'Focus', icon: Icons.timer_outlined, activeColor: c.sage),
-          (code: '04', label: 'Tools', icon: Icons.handyman_outlined, activeColor: c.ochre),
+          (
+            label: 'Home',
+            icon: Icons.grid_goldenratio_outlined,
+            activeIcon: Icons.grid_goldenratio_rounded,
+            activeColor: c.signal,
+          ),
+          (
+            label: 'Control',
+            icon: Icons.tune_outlined,
+            activeIcon: Icons.tune_rounded,
+            activeColor: c.signal,
+          ),
+          (
+            label: 'Focus',
+            icon: Icons.timer_outlined,
+            activeIcon: Icons.timer_rounded,
+            activeColor: c.sage,
+          ),
+          (
+            label: 'Tools',
+            icon: Icons.handyman_outlined,
+            activeIcon: Icons.handyman_rounded,
+            activeColor: c.ochre,
+          ),
         ],
       ),
     );
@@ -381,6 +557,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _openSearchLauncher() async {
     final c = AppTheme.of(context);
     final items = <(String, String, IconData, Color, VoidCallback)>[
+      (
+        'App Profiles (Context Console)',
+        'Customize pill controls, opacity & Keep Awake per app',
+        Icons.layers_outlined,
+        c.signal,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const AppProfilesScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Device Reliability & Self-Check',
+        'Verify permissions, schedules & OEM battery guide',
+        Icons.health_and_safety_outlined,
+        c.sage,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DiagnosticsScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
+      (
+        'Action History & Safe Restore',
+        'Undo routines safely & Emergency Stop',
+        Icons.history_rounded,
+        c.cobalt,
+        () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ActionHistoryScreen()),
+            ).then((_) => _refreshDashboard()),
+      ),
       (
         'Payment Shield',
         'Auto-hide overlays on UPI & bank apps',
@@ -573,13 +779,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         actions: [
           IconButton(
             tooltip: 'Search Tools',
-            icon: Icon(Icons.search_rounded, color: c.textPrimary),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            icon: Icon(Icons.search_rounded, size: 21, color: c.textPrimary),
             onPressed: _openSearchLauncher,
           ),
           IconButton(
+            tooltip: 'Device Reliability',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            icon: Icon(Icons.health_and_safety_outlined, size: 20, color: c.sage),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DiagnosticsScreen()),
+            ).then((_) => _refreshDashboard()),
+          ),
+          IconButton(
             tooltip: 'Permission Centre',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             icon: Icon(
               coreMissing ? Icons.shield_outlined : Icons.verified_user_outlined,
+              size: 20,
               color: coreMissing ? c.ochre : c.cobalt,
             ),
             onPressed: () => Navigator.push(
@@ -589,7 +813,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
           IconButton(
             tooltip: 'Settings',
-            icon: Icon(Icons.settings_outlined, color: c.textPrimary),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: const EdgeInsets.only(left: 4, right: 8),
+            icon: Icon(Icons.settings_outlined, size: 20, color: c.textPrimary),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => SettingsScreen(themeController: _themeController)),
@@ -622,10 +849,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 if (_activeMode != null)
                   InkWell(
-                    onTap: () async {
-                      await SmartModeController.clearActiveMode();
-                      setState(() => _activeMode = null);
-                    },
+                    onTap: _deactivateActiveModeWithFeedback,
                     borderRadius: BorderRadius.circular(6),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -673,8 +897,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               actionLabel: _activeMode != null ? 'Clear Mode' : 'Custom Setup',
               onAction: () async {
                 if (_activeMode != null) {
-                  await SmartModeController.clearActiveMode();
-                  setState(() => _activeMode = null);
+                  await _deactivateActiveModeWithFeedback();
                 } else {
                   await _showCustomModeSheet();
                 }
@@ -1066,6 +1289,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildStudioDirectory(KnurloColors c, {required bool paymentPaused}) {
     return Column(
       children: [
+        StudioLedgerRow(
+          icon: Icons.layers_outlined,
+          title: 'Context App Profiles',
+          subtitle: 'Custom floating console actions, opacity & Keep Awake per app',
+          statusText: '$_contextProfilesCount APPS',
+          statusColor: c.signal,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const AppProfilesScreen()),
+          ).then((_) => _refreshDashboard()),
+        ),
+        Divider(height: 1, color: c.border),
+        StudioLedgerRow(
+          icon: Icons.health_and_safety_outlined,
+          title: 'Device Reliability Centre',
+          subtitle: 'Live service health checks, schedules & OEM battery guide',
+          statusText: 'CHECK',
+          statusColor: c.sage,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const DiagnosticsScreen()),
+          ).then((_) => _refreshDashboard()),
+        ),
+        Divider(height: 1, color: c.border),
+        StudioLedgerRow(
+          icon: Icons.history_rounded,
+          title: 'Action History & Restore',
+          subtitle: 'Compare-and-restore ledger & Stop Active Routines control',
+          statusText: 'LOG',
+          statusColor: c.cobalt,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ActionHistoryScreen()),
+          ).then((_) => _refreshDashboard()),
+        ),
+        Divider(height: 1, color: c.border),
         StudioLedgerRow(
           icon: Icons.verified_user_outlined,
           title: 'Payment Shield',

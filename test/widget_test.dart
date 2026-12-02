@@ -222,6 +222,30 @@ void main() {
             final args = Map<dynamic, dynamic>.from(methodCall.arguments as Map);
             mockQuickNotifEnabled = args['enable'] == true;
             return true;
+          case 'getAppProfilesConfig':
+            return {
+              'enabled': true,
+              'defaultProfile': {
+                'packageName': '__default__',
+                'appName': 'Default Console',
+                'preset': 'default',
+                'visibilityMode': 'show',
+                'actions': <Map<String, dynamic>>[],
+                'pillSize': 'inherit',
+                'activeOpacity': -1.0,
+                'autoKeepAwake': false,
+                'autoExtraDim': false,
+                'extraDimOpacity': 0.35,
+              },
+              'profiles': <Map<String, dynamic>>[],
+              'activeForegroundPkg': '',
+              'activeProfileSource': 'default',
+            };
+          case 'getKeepScreenOnState':
+          case 'isTorchOn':
+            return false;
+          case 'getAppIcons':
+            return <String, String>{};
           default:
             return true;
         }
@@ -233,7 +257,8 @@ void main() {
       (WidgetTester tester) async {
     await tester.pumpWidget(const ButtonAssistantApp());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pumpAndSettle();
 
     // Verify default Daylight Studio theme (ThemeMode.light)
     final initialMatApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -294,8 +319,13 @@ void main() {
     // Control destination
     await tester.tap(find.text('Control'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Control Console'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('VIRTUAL HARDWARE KEYS'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('VIRTUAL HARDWARE KEYS'), findsWidgets);
     await tester.drag(find.byType(ListView).last, const Offset(0, -450));
     await tester.pump();
@@ -426,7 +456,8 @@ void main() {
 
     await tester.pumpWidget(const ButtonAssistantApp());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Permission Centre'));
     await tester.pumpAndSettle();
@@ -452,7 +483,8 @@ void main() {
 
     await tester.pumpWidget(const ButtonAssistantApp());
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pumpAndSettle();
 
     expect(find.text('Setup Suite'), findsOneWidget);
     expect(find.text('Accessibility Service'), findsOneWidget);

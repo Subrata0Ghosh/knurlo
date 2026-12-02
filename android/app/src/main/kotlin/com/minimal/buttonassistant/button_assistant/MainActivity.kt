@@ -981,28 +981,19 @@ class MainActivity : FlutterActivity() {
 
                 // --- Essential Android Utilities ---
                 "toggleTorch" -> {
-                    val target = call.argument<Boolean>("enable") ?: !isTorchEnabled
-                    val success = try {
-                        val cameraId = cameraManager.cameraIdList.firstOrNull()
-                        if (cameraId != null) {
-                            cameraManager.setTorchMode(cameraId, target)
-                            isTorchEnabled = target
-                            true
-                        } else {
-                            false
-                        }
-                    } catch (_: Exception) {
-                        false
-                    }
+                    val target = call.argument<Boolean>("enable") ?: !OverlayController.isTorchOn()
+                    val success = OverlayController.setOverlayTorch(this, target)
+                    isTorchEnabled = OverlayController.isTorchOn()
                     result.success(mapOf("success" to success, "isOn" to isTorchEnabled))
                 }
 
                 "isTorchOn" -> {
-                    result.success(isTorchEnabled)
+                    result.success(OverlayController.isTorchOn())
                 }
 
                 "setKeepScreenOn" -> {
                     val keepOn = call.argument<Boolean>("keepOn") ?: false
+                    OverlayController.setManualKeepAwake(this, keepOn)
                     runOnUiThread {
                         if (keepOn) {
                             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1011,6 +1002,10 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     result.success(true)
+                }
+
+                "getKeepScreenOnState" -> {
+                    result.success(OverlayController.isKeepAwakeActive())
                 }
 
                 "getRingerMode" -> {
@@ -1142,6 +1137,86 @@ class MainActivity : FlutterActivity() {
 
                 "getShakeAction" -> {
                     result.success(shakeAction)
+                }
+
+                // --- Context-Aware Floating Console Profiles ---
+                "getAppProfilesConfig" -> {
+                    val fgPkg = OverlayController.getCurrentForegroundPackage()
+                    val fgRes = if (fgPkg.isNotBlank()) {
+                        ContextProfileConfig.resolveForPackage(this, fgPkg)
+                    } else {
+                        null
+                    }
+                    result.success(
+                        mapOf(
+                            "enabled" to ContextProfileConfig.isEnabled(this),
+                            "defaultProfile" to ContextProfileConfig.toMap(ContextProfileConfig.getDefaultProfile(this)),
+                            "profiles" to ContextProfileConfig.getAllProfiles(this).map { ContextProfileConfig.toMap(it) },
+                            "activeForegroundPkg" to fgPkg,
+                            "activeProfileSource" to (fgRes?.source ?: "default")
+                        )
+                    )
+                }
+
+                "setContextProfilesEnabled" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    ContextProfileConfig.setEnabled(this, enabled)
+                    OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
+                    result.success(true)
+                }
+
+                "saveAppProfile" -> {
+                    val args = call.arguments as? Map<String, Any?>
+                    if (args != null) {
+                        val parsed = ContextProfileConfig.fromMap(args)
+                        if (parsed.packageName.isNotBlank()) {
+                            ContextProfileConfig.saveProfile(this, parsed)
+                            OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    } else {
+                        result.success(false)
+                    }
+                }
+
+                "deleteAppProfile" -> {
+                    val pkg = call.argument<String>("packageName") ?: ""
+                    if (pkg.isNotBlank()) {
+                        ContextProfileConfig.deleteProfile(this, pkg)
+                        OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
+                        result.success(true)
+                    } else {
+                        result.success(false)
+                    }
+                }
+
+                // --- Device Reliability & Self-Check Centre ---
+                "getReliabilitySnapshot" -> {
+                    val activeMode = call.argument<String>("activeSmartMode")
+                    result.success(ReliabilityEngine.getReliabilitySnapshot(this, activeMode))
+                }
+
+                "runDiagnosticProbe" -> {
+                    val compId = call.argument<String>("componentId") ?: ""
+                    result.success(ReliabilityEngine.runDiagnosticProbe(this, compId))
+                }
+
+                "openReliabilitySettings" -> {
+                    val target = call.argument<String>("target") ?: "app_info"
+                    result.success(ReliabilityEngine.openSettingsTarget(this, target))
+                }
+
+                "generateDiagnosticReport" -> {
+                    val appVer = call.argument<String>("appVersion") ?: "1.0.0"
+                    val activeMode = call.argument<String>("activeSmartMode")
+                    result.success(ReliabilityEngine.buildSanitizedReportJson(this, appVer, activeMode))
+                }
+
+                "clearDiagnosticLogs" -> {
+                    ReliabilityEngine.clearLogs(this)
+                    result.success(true)
                 }
 
                 else -> result.notImplemented()

@@ -4,6 +4,7 @@ import '../config/app_branding.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
+import 'diagnostics_screen.dart';
 
 class PermissionCentreScreen extends StatefulWidget {
   const PermissionCentreScreen({super.key});
@@ -276,6 +277,20 @@ class _PermissionCentreScreenState extends State<PermissionCentreScreen> with Wi
                     onAction: NativeBridge.openDndSettings,
                     manualTip:
                         'Open Do Not Disturb Access and toggle ON for ${AppBranding.appName}.',
+                  ),
+                  const SizedBox(height: 18),
+                  FeatureStatusCard(
+                    icon: Icons.health_and_safety_outlined,
+                    title: 'Device Reliability & Self-Check',
+                    subtitle: 'Verify live services, scheduled tasks & OEM battery settings',
+                    statusText: 'CHECK',
+                    isActive: true,
+                    activeColor: c.sage,
+                    trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const DiagnosticsScreen()),
+                    ).then((_) => _refresh()),
                   ),
                 ],
               ),

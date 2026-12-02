@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import '../services/action_history_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -105,11 +106,26 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
       intervalMinutes: _intervalMinutes,
       shuffleRandom: _shuffleRandom,
     );
+    await ActionHistoryService.recordEvent(
+      actionName: _enabled ? 'Wallpaper Automation Saved' : 'Wallpaper Automation Paused',
+      category: HistoryCategory.wallpaper,
+      triggerSource: _enabled ? TriggerSource.schedule : TriggerSource.manual,
+      relatedRule: '$_mode • every ${_intervalMinutes}m',
+      details: 'Target: $_target • Source: $_source',
+    );
   }
 
   Future<void> _applyNow() async {
     setState(() => _applying = true);
     final ok = await NativeBridge.applyWallpaperNow();
+    await ActionHistoryService.recordEvent(
+      actionName: 'Manual Wallpaper Change',
+      category: HistoryCategory.wallpaper,
+      triggerSource: TriggerSource.manual,
+      relatedRule: _mode,
+      result: ok ? 'success' : 'failed',
+      details: ok ? 'Updated $_target wallpaper' : 'No assigned media available for $_mode',
+    );
     if (!mounted) return;
     setState(() => _applying = false);
     ScaffoldMessenger.of(context).showSnackBar(

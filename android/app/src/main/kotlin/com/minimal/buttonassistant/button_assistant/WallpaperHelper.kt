@@ -182,13 +182,19 @@ object WallpaperHelper {
             }
         }
 
-        if (selectedUriStr.isNullOrBlank()) return false
+        if (selectedUriStr.isNullOrBlank()) {
+            ReliabilityEngine.recordWallpaperRun(context, false, "No images configured in selected source")
+            return false
+        }
         val ok = applyWallpaperUri(context, selectedUriStr, target)
         if (ok) {
             prefs.edit()
                 .putString(KEY_WP_LAST_APPLIED_URI, selectedUriStr)
                 .putLong(KEY_WP_LAST_APPLIED_MS, System.currentTimeMillis())
                 .apply()
+            ReliabilityEngine.recordWallpaperRun(context, true)
+        } else {
+            ReliabilityEngine.recordWallpaperRun(context, false, "Unable to decode image or permission revoked")
         }
         return ok
     }
@@ -286,7 +292,10 @@ object WallpaperHelper {
         alarmManager.cancel(pending)
 
         val prefs = AppShieldConfig.prefs(context)
-        if (!prefs.getBoolean(KEY_WP_ENABLED, false)) return
+        if (!prefs.getBoolean(KEY_WP_ENABLED, false)) {
+            prefs.edit().putLong(ReliabilityEngine.KEY_WP_NEXT_SCHEDULED_MS, 0L).apply()
+            return
+        }
 
         val mode = prefs.getString(KEY_WP_MODE, "shuffle") ?: "shuffle"
         if (mode == "day_wise") {
@@ -302,6 +311,7 @@ object WallpaperHelper {
                 AlarmManager.INTERVAL_DAY,
                 pending
             )
+            prefs.edit().putLong(ReliabilityEngine.KEY_WP_NEXT_SCHEDULED_MS, cal.timeInMillis).apply()
         } else {
             val intervalMins = prefs.getInt(KEY_WP_INTERVAL_MINS, 60).coerceAtLeast(15)
             val intervalMs = intervalMins * 60_000L
@@ -311,6 +321,10 @@ object WallpaperHelper {
                 intervalMs,
                 pending
             )
+            prefs.edit().putLong(
+                ReliabilityEngine.KEY_WP_NEXT_SCHEDULED_MS,
+                System.currentTimeMillis() + intervalMs
+            ).apply()
         }
     }
 }

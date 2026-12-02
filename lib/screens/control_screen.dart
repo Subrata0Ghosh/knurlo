@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
+import '../services/action_history_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_picker_sheet.dart';
 import '../widgets/modemint_components.dart';
+import 'app_profiles_screen.dart';
 import 'permission_centre_screen.dart';
 import 'settings_screen.dart';
 
@@ -32,6 +34,8 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
   List<String> _payCustomPackages = [];
   bool _payManualPaused = false;
   int _payPausedSec = 0;
+  bool _contextProfilesEnabled = true;
+  int _contextProfilesCount = 0;
 
   int _currentVolume = 7;
   int _maxVolume = 15;
@@ -63,6 +67,7 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
       final perms = await NativeBridge.checkPermissions();
       final vol = await NativeBridge.getVolumeInfo();
       final pay = await NativeBridge.getPaymentShieldConfig();
+      final profilesCfg = await NativeBridge.getAppProfilesConfig();
 
       if (mounted) {
         setState(() {
@@ -78,6 +83,8 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
           _payCustomPackages = List<String>.from((pay['customPackages'] as List?) ?? []);
           _payManualPaused = (pay['isManualPaused'] as bool?) ?? false;
           _payPausedSec = (pay['pausedRemainingSeconds'] as int?) ?? 0;
+          _contextProfilesEnabled = (profilesCfg['enabled'] as bool?) ?? true;
+          _contextProfilesCount = ((profilesCfg['profiles'] as List?) ?? []).length;
         });
       }
     } catch (_) {
@@ -144,6 +151,22 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
                 children: [
                   _buildFloatingConsoleDeck(c, isRunning: isRunning),
+                  const SizedBox(height: 14),
+                  FeatureStatusCard(
+                    icon: Icons.layers_outlined,
+                    title: 'Context-Aware App Profiles',
+                    subtitle: _contextProfilesEnabled
+                        ? '$_contextProfilesCount app rule${_contextProfilesCount == 1 ? "" : "s"} active • Adapts keys & opacity per foreground app'
+                        : 'Paused • Floating console locked to Default Layout',
+                    statusText: _contextProfilesEnabled ? '$_contextProfilesCount APPS' : 'PAUSED',
+                    isActive: _contextProfilesEnabled,
+                    activeColor: c.signal,
+                    trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const AppProfilesScreen()),
+                    ).then((_) => _loadAll()),
+                  ),
                   const SizedBox(height: 20),
 
                   StudioSectionLabel(
@@ -748,8 +771,21 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
                   onPressed: () async {
                     if (_payManualPaused) {
                       await NativeBridge.resumeFromPayment();
+                      await ActionHistoryService.recordEvent(
+                        actionName: 'Payment Shield Pause Resumed',
+                        category: HistoryCategory.shield,
+                        triggerSource: TriggerSource.manual,
+                        relatedRule: 'Payment Shield',
+                      );
                     } else {
                       await NativeBridge.pauseForPayment(minutes: 5);
+                      await ActionHistoryService.recordEvent(
+                        actionName: 'Pay Safe (5m) Activated',
+                        category: HistoryCategory.shield,
+                        triggerSource: TriggerSource.manual,
+                        relatedRule: 'Payment Shield',
+                        details: 'Floating overlays hidden for 5 minutes',
+                      );
                     }
                     await _loadAll();
                   },

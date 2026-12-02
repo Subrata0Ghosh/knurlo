@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_branding.dart';
+import '../services/action_history_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -170,6 +171,13 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     if (!mounted) return;
     setState(() => _isRunning = true);
     if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
+    await ActionHistoryService.recordEvent(
+      actionName: _isBreakSession ? 'Break Timer Started' : 'Focus Session Started',
+      category: HistoryCategory.focus,
+      triggerSource: TriggerSource.manual,
+      relatedRule: _currentTag,
+      details: '${_totalSeconds ~/ 60} min${_strictLockDuringFocus ? " • Strict Lock armed" : ""}',
+    );
 
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_secondsRemaining > 0) {
@@ -226,6 +234,13 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       await NativeBridge.setRingerMode(_previousRingerMode);
     }
     await _persistFocusStats();
+    await ActionHistoryService.recordEvent(
+      actionName: wasBreak ? 'Break Completed' : 'Focus Session Completed',
+      category: HistoryCategory.focus,
+      triggerSource: TriggerSource.schedule,
+      relatedRule: _currentTag,
+      details: 'Logged $mins minutes',
+    );
 
     if (!mounted) return;
     final c = AppTheme.of(context);

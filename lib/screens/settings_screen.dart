@@ -4,9 +4,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_branding.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
+import '../services/action_history_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
+import 'action_history_screen.dart';
+import 'app_profiles_screen.dart';
+import 'diagnostics_screen.dart';
 import 'help_fullscreen_guide.dart';
 import 'permission_centre_screen.dart';
 import 'onboarding_screen.dart';
@@ -26,6 +30,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   bool _quickNotificationEnabled = true;
   bool _strictLockActive = false;
   bool _deviceAdminActive = false;
+  int _historyRetentionDays = 30;
   Map<String, bool> _padConfig = {
     'showLock': true,
     'showPower': true,
@@ -61,6 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final pad = await NativeBridge.getControlPadConfig();
     final strictCfg = await NativeBridge.getStrictLockConfig();
     final quickNotif = await NativeBridge.getQuickNotificationEnabled();
+    final retDays = await ActionHistoryService.getRetentionDays();
     if (mounted) {
       setState(() {
         _chargingAlertEnabled = (charging['enabled'] as bool?) ?? false;
@@ -69,6 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _strictLockActive = (strictCfg['isActive'] as bool?) ?? false;
         _deviceAdminActive = (strictCfg['deviceAdminActive'] as bool?) ?? false;
         _padConfig = pad;
+        _historyRetentionDays = retDays;
         _loading = false;
       });
     }
@@ -84,14 +91,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       final wp = await NativeBridge.getWallpaperConfig();
       final favorites = await SmartModeController.getFavoriteActions();
       final customMode = await SmartModeController.getCustomModeConfig();
+      final appProfiles = await NativeBridge.getAppProfilesConfig();
+      final retentionDays = await ActionHistoryService.getRetentionDays();
 
       final backup = {
         'app': AppBranding.appName,
-        'version': 2,
+        'version': 3,
         'exportedAt': DateTime.now().toIso8601String(),
         'theme': widget.themeController.mode.name,
         'favoriteActions': favorites,
         'customMode': customMode,
+        'appProfiles': appProfiles,
+        'historyRetentionDays': retentionDays,
         'chargingAlert': {'enabled': _chargingAlertEnabled, 'targetLevel': _chargingTargetLevel},
         'controlPad': _padConfig,
         'shorts': shorts,
@@ -214,6 +225,33 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       if (data['pillPosition'] is String) settings.pillPosition = data['pillPosition'] as String;
       if (data['pillSize'] is String) settings.pillSize = data['pillSize'] as String;
       await settings.saveAndSync();
+
+      if (data['appProfiles'] is Map) {
+        final ap = data['appProfiles'] as Map;
+        if (ap['enabled'] is bool) {
+          await NativeBridge.setContextProfilesEnabled(ap['enabled'] == true);
+        }
+        if (ap['defaultProfile'] is Map) {
+          await NativeBridge.saveAppProfile(Map<String, dynamic>.from(ap['defaultProfile'] as Map));
+        }
+        if (ap['profiles'] is List) {
+          for (final item in (ap['profiles'] as List)) {
+            if (item is Map) {
+              await NativeBridge.saveAppProfile(Map<String, dynamic>.from(item));
+            }
+          }
+        }
+      }
+      if (data['historyRetentionDays'] is num) {
+        await ActionHistoryService.setRetentionDays((data['historyRetentionDays'] as num).toInt());
+      }
+      await ActionHistoryService.recordEvent(
+        actionName: 'Settings Backup Restored',
+        category: HistoryCategory.mode,
+        triggerSource: TriggerSource.manual,
+        relatedRule: 'JSON Backup',
+      );
+      await _loadSettings();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -468,6 +506,141 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                           label: const Text('Restore JSON', style: TextStyle(fontWeight: FontWeight.w700)),
                           onPressed: _importBackup,
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                const SectionHeader(title: 'Control System & Privacy'),
+                const SizedBox(height: 10),
+                DashboardCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SettingsTile(
+                        icon: Icons.layers_outlined,
+                        title: 'Context App Profiles',
+                        subtitle: 'Customize floating controls & opacity per foreground app',
+                        iconColor: c.signal,
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const AppProfilesScreen()),
+                        ),
+                      ),
+                      const Divider(),
+                      SettingsTile(
+                        icon: Icons.health_and_safety_outlined,
+                        title: 'Device Reliability & Self-Check',
+                        subtitle: 'Verify services, schedules, OEM guide & export diagnostics',
+                        iconColor: c.sage,
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const DiagnosticsScreen()),
+                        ),
+                      ),
+                      const Divider(),
+                      SettingsTile(
+                        icon: Icons.history_rounded,
+                        title: 'Action History & Safe Restore',
+                        subtitle: 'Review changes, safely undo routines, or stop active modes',
+                        iconColor: c.cobalt,
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ActionHistoryScreen()),
+                        ),
+                      ),
+                      const Divider(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('History Retention Window',
+                                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.textPrimary)),
+                                  Text('Auto-prunes local entries older than $_historyRetentionDays days',
+                                      style: TextStyle(fontSize: 11.5, color: c.textSecondary)),
+                                ],
+                              ),
+                            ),
+                            DropdownButton<int>(
+                              value: const [7, 30, 90, 365].contains(_historyRetentionDays)
+                                  ? _historyRetentionDays
+                                  : 30,
+                              underline: const SizedBox.shrink(),
+                              items: const [
+                                DropdownMenuItem(value: 7, child: Text('7d')),
+                                DropdownMenuItem(value: 30, child: Text('30d')),
+                                DropdownMenuItem(value: 90, child: Text('90d')),
+                                DropdownMenuItem(value: 365, child: Text('365d')),
+                              ],
+                              onChanged: (d) async {
+                                if (d == null) return;
+                                await ActionHistoryService.setRetentionDays(d);
+                                if (mounted) setState(() => _historyRetentionDays = d);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                final ok = await ConfirmationBottomSheet.show(
+                                  context,
+                                  icon: Icons.delete_sweep_outlined,
+                                  title: 'Clear Action History?',
+                                  body: 'Clears timeline events locally while preserving active mode safety snapshots.',
+                                  confirmLabel: 'Clear History',
+                                );
+                                if (!ok) return;
+                                await ActionHistoryService.clearAllHistory();
+                                messenger.showSnackBar(
+                                  const SnackBar(content: Text('Action history cleared')),
+                                );
+                              },
+                              icon: const Icon(Icons.history_toggle_off_rounded, size: 16),
+                              label: const Text('Clear History'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                final ok = await ConfirmationBottomSheet.show(
+                                  context,
+                                  icon: Icons.cleaning_services_outlined,
+                                  title: 'Clear Diagnostic Logs?',
+                                  body: 'Removes local error logs without affecting permissions or app profiles.',
+                                  confirmLabel: 'Clear Logs',
+                                );
+                                if (!ok) return;
+                                await NativeBridge.clearDiagnosticLogs();
+                                messenger.showSnackBar(
+                                  const SnackBar(content: Text('Diagnostic error logs cleared')),
+                                );
+                              },
+                              icon: const Icon(Icons.bug_report_outlined, size: 16),
+                              label: const Text('Clear Logs'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'All app profiles, history logs, and diagnostic checks are stored 100% locally on your device. No analytics SDKs, cloud uploads, or keystroke/screen-content scraping.',
+                        style: TextStyle(fontSize: 11, color: c.textMuted, height: 1.35),
                       ),
                     ],
                   ),

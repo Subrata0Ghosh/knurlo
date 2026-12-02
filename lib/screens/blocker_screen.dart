@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../config/app_branding.dart';
+import '../services/action_history_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_picker_sheet.dart';
@@ -224,6 +225,14 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
       durationMinutes: _selectedLockMinutes,
       blockUninstall: true,
     );
+    await ActionHistoryService.recordEvent(
+      actionName: 'Strict Focus Lock Activated',
+      category: HistoryCategory.blocker,
+      triggerSource: TriggerSource.manual,
+      relatedRule: 'Lock ($label)',
+      details: 'Locks blocker rules & uninstall protection until timer completes (non-reversible)',
+      reversible: false,
+    );
     if (mounted) {
       setState(() {
         _strictLockActive = (updated['isActive'] as bool?) ?? true;
@@ -245,6 +254,13 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
       dedicatedShortApps: _dedicatedShortApps,
       customShortApps: _customShortApps,
     );
+    await ActionHistoryService.recordEvent(
+      actionName: 'Short-Video Guard Updated',
+      category: HistoryCategory.blocker,
+      triggerSource: TriggerSource.manual,
+      relatedRule: 'Mode: $_shortsMode',
+      details: 'Daily limit: $_shortsDailyLimit',
+    );
   }
 
   Future<void> _saveBlocker() async {
@@ -254,6 +270,13 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
       blockedPackages: _blockedPackages,
       schedules: _schedules,
     );
+    await ActionHistoryService.recordEvent(
+      actionName: _blockerEnabled ? 'App Blocker Enabled' : 'App Blocker Paused',
+      category: HistoryCategory.blocker,
+      triggerSource: TriggerSource.manual,
+      relatedRule: '${_blockedPackages.length} blocked apps',
+      details: '${_schedules.where((s) => s['enabled'] == true).length} active schedule(s)',
+    );
   }
 
   Future<void> _saveWebsites() async {
@@ -261,6 +284,13 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
       enabled: _websiteBlockerEnabled,
       followSchedule: _websiteFollowSchedule,
       blockedWebsites: _blockedWebsites,
+    );
+    await ActionHistoryService.recordEvent(
+      actionName: _websiteBlockerEnabled ? 'Website Blocker Updated' : 'Website Blocker Paused',
+      category: HistoryCategory.blocker,
+      triggerSource: TriggerSource.manual,
+      relatedRule: '${normalized.length} domains',
+      details: _websiteFollowSchedule ? 'Following schedules' : 'Always active',
     );
     if (mounted) {
       setState(() => _blockedWebsites = normalized);

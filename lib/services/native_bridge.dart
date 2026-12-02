@@ -804,4 +804,130 @@ class NativeBridge {
       return null;
     }
   }
+
+  // --- Context-Aware Floating Console Profiles ---
+  static Future<Map<String, dynamic>> getAppProfilesConfig() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getAppProfilesConfig');
+      if (res == null) {
+        return {
+          'enabled': true,
+          'profiles': <dynamic>[],
+          'activeForegroundPkg': '',
+          'activeProfileSource': 'default',
+        };
+      }
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {
+        'enabled': true,
+        'profiles': <dynamic>[],
+        'activeForegroundPkg': '',
+        'activeProfileSource': 'default',
+      };
+    }
+  }
+
+  static Future<bool> setContextProfilesEnabled(bool enabled) async {
+    try {
+      final bool? ok = await _channel.invokeMethod('setContextProfilesEnabled', {'enabled': enabled});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> saveAppProfile(Map<String, dynamic> profile) async {
+    try {
+      final bool? ok = await _channel.invokeMethod('saveAppProfile', profile);
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteAppProfile(String packageName) async {
+    try {
+      final bool? ok = await _channel.invokeMethod('deleteAppProfile', {'packageName': packageName});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> getKeepScreenOnState() async {
+    try {
+      final bool? res = await _channel.invokeMethod('getKeepScreenOnState');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> isTorchOn() async {
+    try {
+      final bool? res = await _channel.invokeMethod('isTorchOn');
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // --- Device Reliability & Self-Check Centre ---
+  static Future<Map<String, dynamic>> getReliabilitySnapshot({String? activeSmartMode}) async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getReliabilitySnapshot', {
+        'activeSmartMode': ?activeSmartMode,
+      });
+      if (res == null) return {};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, dynamic>> runDiagnosticProbe(String componentId) async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('runDiagnosticProbe', {
+        'componentId': componentId,
+      });
+      if (res == null) return {'ok': false, 'detail': 'Diagnostics unavailable.'};
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {'ok': false, 'detail': 'Failed to run diagnostic check.'};
+    }
+  }
+
+  static Future<bool> openReliabilitySettings(String target) async {
+    try {
+      final bool? ok = await _channel.invokeMethod('openReliabilitySettings', {'target': target});
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<String> generateDiagnosticReport({
+    required String appVersion,
+    String? activeSmartMode,
+  }) async {
+    try {
+      final String? res = await _channel.invokeMethod('generateDiagnosticReport', {
+        'appVersion': appVersion,
+        'activeSmartMode': ?activeSmartMode,
+      });
+      return res ?? '{}';
+    } catch (_) {
+      return '{}';
+    }
+  }
+
+  static Future<bool> clearDiagnosticLogs() async {
+    try {
+      final bool? ok = await _channel.invokeMethod('clearDiagnosticLogs');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

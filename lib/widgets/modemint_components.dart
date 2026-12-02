@@ -129,7 +129,7 @@ class ModeMintAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
     return AppBar(
-      titleSpacing: 18,
+      titleSpacing: 14,
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(1),
         child: Container(height: 1, color: c.border),
@@ -138,7 +138,7 @@ class ModeMintAppBar extends StatelessWidget implements PreferredSizeWidget {
         children: [
           if (showLogo) ...[
             const KnurloLogo(size: 32),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
           ] else if (accentIndicator != null) ...[
             Container(
               width: 8,
@@ -166,17 +166,33 @@ class ModeMintAppBar extends StatelessWidget implements PreferredSizeWidget {
                         ),
                 ),
                 if (subtitle != null)
-                  Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.2,
-                      color: c.textSecondary,
-                    ),
-                  ),
+                  showLogo
+                      ? FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            subtitle!,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 0.15,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        )
+                      : Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: 0.2,
+                            color: c.textSecondary,
+                          ),
+                        ),
               ],
             ),
           ),
@@ -190,12 +206,12 @@ class ModeMintAppBar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(kToolbarHeight + 1);
 }
 
-/// Architectural bottom navigation index rail — replaces generic Material pills
-/// with crisp numbered tabs, bottom rule indicator, and per-section ink accents.
+/// Physical-instrument gliding selector dock with smooth shuttle indicator,
+/// crisp active icon lift, and zero redundant index numbers.
 class StudioBottomDock extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
-  final List<({String code, String label, IconData icon, Color activeColor})> items;
+  final List<({String label, IconData icon, IconData activeIcon, Color activeColor})> items;
 
   const StudioBottomDock({
     super.key,
@@ -207,75 +223,128 @@ class StudioBottomDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppTheme.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeItem = items[selectedIndex.clamp(0, items.length - 1)];
+
     return Container(
       decoration: BoxDecoration(
-        color: c.secondaryBackground,
-        border: Border(top: BorderSide(color: c.border, width: 1)),
+        color: c.background,
+        border: Border(top: BorderSide(color: c.border.withValues(alpha: 0.7), width: 0.8)),
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 62,
-          child: Row(
-            children: items.asMap().entries.map((entry) {
-              final idx = entry.key;
-              final item = entry.value;
-              final selected = idx == selectedIndex;
-              final fg = selected ? item.activeColor : c.textSecondary;
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          child: Container(
+            height: 62,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: c.secondaryBackground,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: isDark ? c.border : c.border.withValues(alpha: 0.9),
+                width: 1,
+              ),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final count = items.length;
+                final slotWidth = constraints.maxWidth / count;
 
-              return Expanded(
-                child: InkWell(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    onSelected(idx);
-                  },
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        width: selected ? 26 : 0,
-                        height: 2.5,
-                        margin: const EdgeInsets.only(bottom: 5),
+                return Stack(
+                  children: [
+                    // Gliding active shuttle pill + calibrated top notch
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      left: selectedIndex * slotWidth,
+                      top: 0,
+                      bottom: 0,
+                      width: slotWidth,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
                         decoration: BoxDecoration(
-                          color: selected ? item.activeColor : Colors.transparent,
-                          borderRadius: BorderRadius.circular(2),
+                          color: activeItem.activeColor.withValues(alpha: isDark ? 0.16 : 0.12),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: activeItem.activeColor.withValues(alpha: isDark ? 0.42 : 0.30),
+                            width: 1,
+                          ),
                         ),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(item.icon, size: 18, color: fg),
-                          const SizedBox(width: 4),
-                          Text(
-                            item.code,
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              color: selected ? fg : c.textMuted,
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: Container(
+                            width: 24,
+                            height: 2.5,
+                            margin: const EdgeInsets.only(top: 3),
+                            decoration: BoxDecoration(
+                              color: activeItem.activeColor,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-                          color: selected ? c.textPrimary : c.textSecondary,
-                          letterSpacing: 0.1,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              );
-            }).toList(),
+                    ),
+                    // Interactive destinations
+                    Row(
+                      children: items.asMap().entries.map((entry) {
+                        final idx = entry.key;
+                        final item = entry.value;
+                        final selected = idx == selectedIndex;
+                        final iconColor = selected ? item.activeColor : c.textSecondary;
+
+                        return Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              onSelected(idx);
+                            },
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                AnimatedSlide(
+                                  duration: const Duration(milliseconds: 240),
+                                  curve: Curves.easeOutCubic,
+                                  offset: selected ? const Offset(0, -0.04) : Offset.zero,
+                                  child: AnimatedScale(
+                                    duration: const Duration(milliseconds: 240),
+                                    curve: Curves.easeOutBack,
+                                    scale: selected ? 1.12 : 1.0,
+                                    child: Icon(
+                                      selected ? item.activeIcon : item.icon,
+                                      size: 20,
+                                      color: iconColor,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeOutCubic,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                                    color: selected ? c.textPrimary : c.textSecondary,
+                                    letterSpacing: selected ? 0.15 : 0.0,
+                                  ),
+                                  child: Text(
+                                    item.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

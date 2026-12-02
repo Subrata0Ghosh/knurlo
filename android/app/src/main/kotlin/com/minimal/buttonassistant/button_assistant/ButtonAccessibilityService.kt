@@ -57,6 +57,7 @@ class ButtonAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var isInPaymentApp = false
     private var lastNonTransientPackage: String = ""
+    private var lastForegroundReportedPkg: String = ""
     private var lastBlockedLaunchMs: Long = 0L
     private var lastWebsiteScanMs: Long = 0L
     private var lastTamperScanMs: Long = 0L
@@ -84,6 +85,7 @@ class ButtonAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        ReliabilityEngine.recordA11yConnected(this)
         QuickNotificationManager.cancelReenableAccessibilityPrompt(this)
         OverlayController.onAccessibilityConnected(this)
         Log.d(TAG, "ButtonAccessibilityService connected and ready")
@@ -101,11 +103,16 @@ class ButtonAccessibilityService : AccessibilityService() {
         if (isTransientSystemOrIme(pkg)) {
             return
         }
+        ReliabilityEngine.touchA11yEvent(this)
 
         // 1. PAYMENT & BANKING SHIELD (Highest Priority)
         if (AppShieldConfig.isPaymentApp(this, pkg)) {
             handler.removeCallbacks(restoreOverlayRunnable)
             lastNonTransientPackage = pkg
+            if (lastForegroundReportedPkg != pkg) {
+                lastForegroundReportedPkg = pkg
+                OverlayController.onForegroundPackageChanged(this, pkg)
+            }
             if (!isInPaymentApp) {
                 isInPaymentApp = true
                 val autoHide = AppShieldConfig.prefs(this)
@@ -129,6 +136,10 @@ class ButtonAccessibilityService : AccessibilityService() {
             handler.postDelayed(restoreOverlayRunnable, 600L)
         }
 
+        if (lastForegroundReportedPkg != pkg && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            lastForegroundReportedPkg = pkg
+            OverlayController.onForegroundPackageChanged(this, pkg)
+        }
         if (pkg != packageName) {
             lastNonTransientPackage = pkg
         }
@@ -691,6 +702,7 @@ class ButtonAccessibilityService : AccessibilityService() {
         if (instance == this) {
             instance = null
         }
+        ReliabilityEngine.recordA11yDisconnected(this)
         OverlayController.onAccessibilityDisconnected(this)
         super.onDestroy()
         Log.d(TAG, "ButtonAccessibilityService destroyed")
