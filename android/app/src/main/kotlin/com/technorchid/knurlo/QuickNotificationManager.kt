@@ -1,4 +1,4 @@
-package com.minimal.buttonassistant.button_assistant
+package com.technorchid.knurlo
 
 import android.app.Notification
 import android.app.NotificationChannel

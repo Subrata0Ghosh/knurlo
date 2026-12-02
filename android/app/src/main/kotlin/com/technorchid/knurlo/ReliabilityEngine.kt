@@ -1,4 +1,4 @@
-package com.minimal.buttonassistant.button_assistant
+package com.technorchid.knurlo
 
 import android.Manifest
 import android.app.ActivityManager

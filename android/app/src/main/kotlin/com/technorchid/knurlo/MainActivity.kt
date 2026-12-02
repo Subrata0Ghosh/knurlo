@@ -1,4 +1,4 @@
-package com.minimal.buttonassistant.button_assistant
+package com.technorchid.knurlo
 
 import android.Manifest
 import android.app.Activity
@@ -265,11 +265,19 @@ class MainActivity : FlutterActivity() {
                 "requestBatteryOptimization" -> {
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                data = Uri.parse("package:$packageName")
+                            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
                                 flags = Intent.FLAG_ACTIVITY_NEW_TASK
                             }
-                            startActivity(intent)
+                            try {
+                                startActivity(intent)
+                            } catch (_: Exception) {
+                                startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.parse("package:$packageName")
+                                    ).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }
+                                )
+                            }
                         }
                         result.success(true)
                     } catch (e: Exception) {

@@ -673,11 +673,92 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         AppBranding.shortDescription,
                         style: TextStyle(fontSize: 12.5, color: c.textSecondary, height: 1.4),
                       ),
+                      const SizedBox(height: 10),
+                      const Divider(),
+                      SettingsTile(
+                        icon: Icons.privacy_tip_outlined,
+                        title: 'Privacy Policy & Data Safety',
+                        subtitle: 'On-device data handling & AccessibilityService disclosure',
+                        iconColor: c.cobalt,
+                        trailing: Icon(Icons.chevron_right_rounded, color: c.textSecondary),
+                        onTap: () => _showPrivacyPolicySheet(c),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
+    );
+  }
+
+  void _showPrivacyPolicySheet(KnurloColors c) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        maxChildSize: 0.92,
+        minChildSize: 0.45,
+        builder: (ctx, controller) => ListView(
+          controller: controller,
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Privacy Policy & Data Safety', style: AppTheme.editorialDisplay(ctx, size: 22)),
+            const SizedBox(height: 4),
+            Text('100% On-Device Processing • Zero Cloud Collection',
+                style: AppTheme.studioLabel(ctx, size: 10, color: c.cobalt)),
+            const SizedBox(height: 14),
+            _policyBlock(
+              c,
+              '1. Zero Data Collection or Sharing',
+              '${AppBranding.appName} contains no analytics SDKs, ad networks, telemetry servers, or remote APIs. Your app profiles, schedules, focus timers, action history, and diagnostic logs are stored exclusively on your device.',
+            ),
+            _policyBlock(
+              c,
+              '2. AccessibilityService Disclosure',
+              'Used strictly on-device when enabled by you to: perform virtual Lock Screen, Power Menu, and Screenshot actions; adapt per-app floating controls; auto-hide overlays over banking/UPI apps; and enforce your App Blocker, specific Website Blocker rules, and Short-Video Guard. ${AppBranding.appName} never captures passwords, keystrokes, messages, or payment information.',
+            ),
+            _policyBlock(
+              c,
+              '3. Usage Access & Overlays',
+              'Usage Access (PACKAGE_USAGE_STATS) reads local device screen-time summaries for the Digital Wellbeing tab. Display Over Other Apps shows the floating hardware console and calibrated Extra Dim filter.',
+            ),
+            _policyBlock(
+              c,
+              '4. Optional Device Administrator',
+              'Used strictly when you activate a timed Strict Focus Lock to prevent accidental uninstallation until your chosen timer expires automatically.',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _policyBlock(KnurloColors c, String title, String body) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: StudioSheet(
+        padding: const EdgeInsets.all(13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: c.textPrimary)),
+            const SizedBox(height: 5),
+            Text(body, style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.4)),
+          ],
+        ),
+      ),
     );
   }
 

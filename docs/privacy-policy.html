@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Knurlo (Pocket Utility Studio)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f0e7;
+      --surface: #fbf9f4;
+      --text: #181a17;
+      --muted: #5a5d55;
+      --border: #ddd6c7;
+      --accent: #ff5500;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #151613;
+        --surface: #1d1f1b;
+        --text: #f4f0e7;
+        --muted: #a6a39a;
+        --border: #2e312b;
+        --accent: #ff6a26;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 32px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 32px;
+    }
+    .tag {
+      font-family: monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+    h1 { margin: 8px 0 6px; font-size: 28px; }
+    h2 { margin-top: 26px; font-size: 18px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    h3 { margin-top: 18px; font-size: 15px; }
+    .meta { color: var(--muted); font-size: 13px; margin-bottom: 22px; }
+    ul { padding-left: 20px; }
+    code { font-family: monospace; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="tag">Privacy Policy</div>
+    <h1>Knurlo — Pocket Utility Studio</h1>
+    <div class="meta">
+      Last Updated: December 2, 2026 &middot; Package Name: <code>com.technorchid.knurlo</code>
+    </div>
+
+    <p>
+      Knurlo (&ldquo;the App&rdquo;) is a private, 100% on-device Android utility and focus control application.
+      Your privacy is central to the design of Knurlo.
+    </p>
+
+    <h2>1. Data Collection &amp; Sharing</h2>
+    <ul>
+      <li><strong>Zero Data Collected or Transmitted:</strong> Knurlo operates completely offline on your device. It has no user accounts, no cloud backend, no analytics SDKs, no crash-reporting uploads, and no advertising networks.</li>
+      <li><strong>Local Storage Only:</strong> Your app profiles, blocked app/website rules, schedules, focus timer statistics, action history, and diagnostic error logs remain solely inside private Android storage on your device. You can delete Action History or Diagnostic Logs anytime in Settings.</li>
+    </ul>
+
+    <h2>2. Sensitive Permissions &amp; On-Device Usage</h2>
+
+    <h3>Android AccessibilityService (<code>BIND_ACCESSIBILITY_SERVICE</code>)</h3>
+    <p>With your explicit consent through our in-app prominent disclosure dialog, AccessibilityService runs strictly on-device to:</p>
+    <ul>
+      <li>Execute user-triggered virtual hardware actions (Lock Screen, Power Menu, Screenshot).</li>
+      <li>Detect foreground app package transitions to apply your custom floating console layout and automatically hide overlays over banking and UPI payment applications (Payment Shield).</li>
+      <li>Enforce user-configured App Blocker schedules, specific Website Blocker rules (reading only the browser address bar domain while Website Blocker is active), and Short-Video Guard limits.</li>
+    </ul>
+    <p>Knurlo <strong>never</strong> inspects, records, or transmits passwords, keystrokes, personal messages, payment credentials, or banking screens.</p>
+
+    <h3>Display Over Other Apps (<code>SYSTEM_ALERT_WINDOW</code>)</h3>
+    <p>Used to render the floating hardware control capsule, expandable key pad, cross-app Keep Screen Awake window, and low-light Extra Dim comfort overlay.</p>
+
+    <h3>Usage Access (<code>PACKAGE_USAGE_STATS</code>)</h3>
+    <p>Used locally when enabled by you to summarize daily and 7-day app usage duration and device unlock counts inside Digital Wellbeing.</p>
+
+    <h3>Installed App List</h3>
+    <p>Read strictly on-device so you can select applications inside App Profiles, App Blocker, and Payment Shield. Never uploaded or shared.</p>
+
+    <h3>Device Administrator (<code>BIND_DEVICE_ADMIN</code>, Optional)</h3>
+    <p>Used solely if you activate a timed Strict Focus Lock to prevent accidental uninstallation until your selected timer expires.</p>
+
+    <h2>3. Backups &amp; Diagnostics</h2>
+    <ul>
+      <li><strong>Local Export JSON:</strong> Writes settings only to the local location you pick using Android&rsquo;s Storage Access Framework.</li>
+      <li><strong>Diagnostic Reports:</strong> Include only component health status, Android OS/manufacturer metadata, and local error categories — zero personal identifiers or usage history.</li>
+    </ul>
+
+    <h2>4. Children&rsquo;s Privacy</h2>
+    <p>Knurlo does not knowingly collect personal information from anyone, including children under 13.</p>
+
+    <h2>5. Contact</h2>
+    <p>For privacy questions or support, please reach out via the developer contact email listed on Knurlo&rsquo;s Google Play Store listing or at <a href="https://github.com/Subrata0Ghosh/tools_app">github.com/Subrata0Ghosh/tools_app</a>.</p>
+  </main>
+</body>
+</html>
