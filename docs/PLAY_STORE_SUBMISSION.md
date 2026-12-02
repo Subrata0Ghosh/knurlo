@@ -12,6 +12,7 @@
 - **Short Description (<=80 chars):**
   `Floating hardware keys, per-app controls, focus blocker & UPI payment privacy.` *(78 chars)*
 - **Category:** Productivity (or Tools)
+- **Developer Contact Email:** `technorchid.dev@gmail.com`
 - **Full Description Draft:**
   > Knurlo is a private, 100% on-device personal Android control system designed like a physical pocket utility instrument.
   >

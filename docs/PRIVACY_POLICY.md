@@ -39,4 +39,4 @@ Only active if you manually enable **Strict Focus Lock** uninstall protection. P
 Knurlo does not knowingly collect personal information from anyone, including children under 13.
 
 ## 5. Contact
-For privacy questions or support, please contact the developer via the support email listed on Knurlo's Google Play Store listing or GitHub repository (`https://github.com/Subrata0Ghosh/tools_app`).
+For privacy questions or support, please email **technorchid.dev@gmail.com**.

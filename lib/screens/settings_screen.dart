@@ -739,6 +739,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               '4. Optional Device Administrator',
               'Used strictly when you activate a timed Strict Focus Lock to prevent accidental uninstallation until your chosen timer expires automatically.',
             ),
+            _policyBlock(
+              c,
+              '5. Developer Contact',
+              'For privacy questions or support, email technorchid.dev@gmail.com.',
+            ),
           ],
         ),
       ),
