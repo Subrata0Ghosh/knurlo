@@ -43,7 +43,9 @@
 ## 4. App Content & Policy Declarations (Play Console)
 
 ### A. Privacy Policy URL
-Host `docs/PRIVACY_POLICY.md` publicly (e.g., GitHub Pages or public raw GitHub link: `https://raw.githubusercontent.com/Subrata0Ghosh/tools_app/master/docs/PRIVACY_POLICY.md`) and paste that URL in **App content -> Privacy policy** and **Data safety**.
+Hosted live on GitHub Pages via `/docs`:  
+`https://subrata0ghosh.github.io/knurlo/privacy-policy.html`  
+Paste this URL into **App content -> Privacy policy** and **Data safety**.
 
 ### B. Data Safety Questionnaire
 - **Does your app collect or share any of the required user data types?** -> **No** (All preferences, focus metrics, usage stats summaries, and error logs remain locally on-device and are never transmitted).
