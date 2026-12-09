@@ -144,6 +144,7 @@ object AppShieldConfig {
     )
 
     val BROWSER_PACKAGES = setOf(
+        "com.android.browser",
         "com.android.chrome",
         "com.chrome.beta",
         "com.chrome.dev",
@@ -151,14 +152,19 @@ object AppShieldConfig {
         "com.brave.browser",
         "com.microsoft.emmx",
         "org.mozilla.firefox",
+        "org.mozilla.fenix",
         "org.mozilla.focus",
         "com.sec.android.app.sbrowser",
+        "com.sec.android.app.sbrowser.beta",
         "com.opera.browser",
         "com.opera.mini.native",
         "com.opera.gx",
         "com.duckduckgo.mobile.android",
         "com.vivaldi.browser",
         "com.kiwibrowser.browser",
+        "org.cromite.cromite",
+        "com.yandex.browser",
+        "com.ecosia.android",
         "com.UCMobile.intl",
         "com.mi.globalbrowser",
         "com.heytap.browser",
@@ -169,7 +175,13 @@ object AppShieldConfig {
         if (packageName.isBlank()) return false
         if (BROWSER_PACKAGES.contains(packageName)) return true
         val lower = packageName.lowercase(Locale.US)
-        return lower.contains("browser") || lower.contains("chrome") || lower.contains("firefox")
+        return lower.contains("browser") ||
+            lower.contains("chrome") ||
+            lower.contains("firefox") ||
+            lower.contains("fenix") ||
+            lower.contains("opera") ||
+            lower.contains("duckduckgo") ||
+            lower.contains("vivaldi")
     }
 
     fun prefs(context: Context): SharedPreferences =

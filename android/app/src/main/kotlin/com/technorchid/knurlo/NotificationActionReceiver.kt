@@ -25,6 +25,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_TOGGLE_OVERLAY = "com.minimal.buttonassistant.ACTION_TOGGLE_OVERLAY"
         const val ACTION_PAUSE_FOR_PAYMENT = "com.minimal.buttonassistant.ACTION_PAUSE_FOR_PAYMENT"
         const val ACTION_RESUME_FROM_PAYMENT = "com.minimal.buttonassistant.ACTION_RESUME_FROM_PAYMENT"
+        const val ACTION_FOCUS_PAUSE = "com.minimal.buttonassistant.ACTION_FOCUS_PAUSE"
+        const val ACTION_FOCUS_STOP = "com.minimal.buttonassistant.ACTION_FOCUS_STOP"
 
         fun triggerHapticFeedback(context: Context) {
             val prefs = context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
@@ -132,6 +134,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
             ACTION_RESUME_FROM_PAYMENT -> {
                 OverlayController.resumeFromPayment(context)
                 Toast.makeText(context, "Knurlo overlays resumed", Toast.LENGTH_SHORT).show()
+            }
+            ACTION_FOCUS_PAUSE -> {
+                if (FocusTimerManager.pauseFromNotification(context)) {
+                    Toast.makeText(context, "Focus timer paused", Toast.LENGTH_SHORT).show()
+                }
+            }
+            ACTION_FOCUS_STOP -> {
+                if (FocusTimerManager.stopFromNotification(context)) {
+                    Toast.makeText(context, "Focus timer stopped", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }

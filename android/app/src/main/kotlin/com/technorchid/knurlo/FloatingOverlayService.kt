@@ -6,7 +6,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 
 /**
@@ -129,6 +131,27 @@ class FloatingOverlayService : Service() {
         }
 
         OverlayController.onOverlayServiceStarted(this)
+        FocusTimerManager.syncServiceCheck(this)
+    }
+
+    private val focusHandler = Handler(Looper.getMainLooper())
+    private val focusCheckRunnable = object : Runnable {
+        override fun run() {
+            val nextDelay = FocusTimerManager.tickServiceCheck(this@FloatingOverlayService)
+            if (nextDelay > 0L) {
+                focusHandler.postDelayed(this, nextDelay)
+            }
+        }
+    }
+
+    fun scheduleFocusCompletionCheck(endMs: Long) {
+        focusHandler.removeCallbacks(focusCheckRunnable)
+        val delay = (endMs - System.currentTimeMillis()).coerceIn(100L, 1000L)
+        focusHandler.postDelayed(focusCheckRunnable, delay)
+    }
+
+    fun cancelFocusCompletionCheck() {
+        focusHandler.removeCallbacks(focusCheckRunnable)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -166,6 +189,7 @@ class FloatingOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        focusHandler.removeCallbacks(focusCheckRunnable)
         isServiceRunning = false
         if (instance == this) {
             instance = null

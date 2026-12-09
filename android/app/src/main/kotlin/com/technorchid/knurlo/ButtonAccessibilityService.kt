@@ -219,7 +219,22 @@ class ButtonAccessibilityService : AccessibilityService() {
             AppShieldConfig.YOUTUBE_PACKAGES.contains(pkg) -> {
                 if (!p.getBoolean(AppShieldConfig.KEY_SHORTS_YOUTUBE, true)) {
                     Pair(ShortFeedKind.NONE, "")
-                } else if (hasNodeMatching(listOf("reel_recycler", "reel_watch_player", "reel_player_page", "shorts_player"))) {
+                } else if (
+                    hasNodeMatching(
+                        viewIdTokens = listOf(
+                            "reel_recycler",
+                            "reel_watch_player",
+                            "reel_player_page",
+                            "shorts_player",
+                            "shorts_pivot_button",
+                            "reel_progress_bar"
+                        ),
+                        requiredDescGroups = listOf(
+                            listOf("like this video", "dislike this video"),
+                            listOf("remix this video", "shorts")
+                        )
+                    )
+                ) {
                     Pair(ShortFeedKind.YOUTUBE_SHORTS, "YouTube Shorts")
                 } else {
                     Pair(ShortFeedKind.NONE, "")
@@ -228,7 +243,23 @@ class ButtonAccessibilityService : AccessibilityService() {
             AppShieldConfig.INSTAGRAM_PACKAGES.contains(pkg) -> {
                 if (!p.getBoolean(AppShieldConfig.KEY_SHORTS_INSTAGRAM, true)) {
                     Pair(ShortFeedKind.NONE, "")
-                } else if (hasNodeMatching(listOf("clips_viewer", "clips_video_container", "clips_media_container", "clips_ufi", "clips_author_info"))) {
+                } else if (
+                    hasNodeMatching(
+                        viewIdTokens = listOf(
+                            "clips_viewer",
+                            "clips_video_container",
+                            "clips_media_container",
+                            "clips_ufi",
+                            "clips_author_info",
+                            "clips_overlay",
+                            "reel_viewer"
+                        ),
+                        requiredDescGroups = listOf(
+                            listOf("reels", "audio is"),
+                            listOf("reels", "remix")
+                        )
+                    )
+                ) {
                     Pair(ShortFeedKind.INSTAGRAM_REELS, "Instagram Reels")
                 } else {
                     Pair(ShortFeedKind.NONE, "")
@@ -551,7 +582,7 @@ class ButtonAccessibilityService : AccessibilityService() {
             null
         } ?: return false
 
-        val urlText = findBrowserUrlText(root) ?: return false
+        val urlText = findBrowserUrlText(root, browserPkg) ?: return false
         val matchedRule = AppShieldConfig.findMatchingBlockedWebsite(this, urlText) ?: return false
 
         if (now - lastBlockedLaunchMs > 1200L) {
@@ -568,7 +599,44 @@ class ButtonAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun findBrowserUrlText(root: AccessibilityNodeInfo): String? {
+    private fun extractUrlCandidate(node: AccessibilityNodeInfo): String? {
+        // Skip only while actively typing in an editable URL input so mid-keystroke isn't interrupted
+        if (node.isFocused && node.isEditable) return null
+        val txt = node.text?.toString()?.trim()
+        if (!txt.isNullOrEmpty() && txt.contains(".") && !txt.any { it.isWhitespace() }) {
+            return txt
+        }
+        val desc = node.contentDescription?.toString()?.trim()
+        if (!desc.isNullOrEmpty() && desc.contains(".") && !desc.any { it.isWhitespace() }) {
+            return desc
+        }
+        return null
+    }
+
+    private fun findBrowserUrlText(root: AccessibilityNodeInfo, browserPkg: String): String? {
+        val directIds = listOf(
+            "$browserPkg:id/url_bar",
+            "$browserPkg:id/location_bar",
+            "$browserPkg:id/location_bar_edit_text",
+            "$browserPkg:id/mozac_browser_toolbar_url_view",
+            "$browserPkg:id/url_field",
+            "$browserPkg:id/omnibarTextInput",
+            "$browserPkg:id/search_box_text",
+            "$browserPkg:id/toolbar_url"
+        )
+        for (fullId in directIds) {
+            try {
+                val matches = root.findAccessibilityNodeInfosByViewId(fullId)
+                if (!matches.isNullOrEmpty()) {
+                    for (m in matches) {
+                        val hit = extractUrlCandidate(m)
+                        if (hit != null) return hit
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         val urlBarTokens = listOf(
             "url_bar",
             "location_bar",
@@ -578,29 +646,29 @@ class ButtonAccessibilityService : AccessibilityService() {
             "search_box_text",
             "url_edit",
             "toolbar_url",
-            "input_url"
+            "input_url",
+            "mozac_browser_toolbar_url_view",
+            "omnibar_text_input",
+            "omnibartextinput",
+            "sbrowser_url",
+            "url_field"
         )
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
-        val maxNodes = 70
+        val maxNodes = 160
 
         while (queue.isNotEmpty() && visited < maxNodes) {
             val node = queue.removeFirst()
             visited++
+            val cls = node.className?.toString() ?: ""
+            if (cls == "android.webkit.WebView") {
+                continue
+            }
             val viewId = node.viewIdResourceName?.lowercase() ?: ""
             if (viewId.isNotEmpty() && urlBarTokens.any { viewId.contains(it) }) {
-                // Skip if user is actively typing inside the URL bar so mid-keystroke isn't interrupted
-                if (!node.isFocused) {
-                    val txt = node.text?.toString()?.trim()
-                    if (!txt.isNullOrEmpty() && txt.contains(".") && !txt.any { it.isWhitespace() }) {
-                        return txt
-                    }
-                    val desc = node.contentDescription?.toString()?.trim()
-                    if (!desc.isNullOrEmpty() && desc.contains(".") && !desc.any { it.isWhitespace() }) {
-                        return desc
-                    }
-                }
+                val hit = extractUrlCandidate(node)
+                if (hit != null) return hit
             }
             val count = node.childCount
             for (i in 0 until count) {
@@ -613,7 +681,10 @@ class ButtonAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun hasNodeMatching(viewIdTokens: List<String>): Boolean {
+    private fun hasNodeMatching(
+        viewIdTokens: List<String>,
+        requiredDescGroups: List<List<String>> = emptyList()
+    ): Boolean {
         val root = try {
             rootInActiveWindow
         } catch (_: Exception) {
@@ -623,7 +694,8 @@ class ButtonAccessibilityService : AccessibilityService() {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var visited = 0
-        val maxNodes = 90
+        val maxNodes = 135
+        val descFound = mutableSetOf<String>()
 
         while (queue.isNotEmpty() && visited < maxNodes) {
             val node = queue.removeFirst()
@@ -633,6 +705,17 @@ class ButtonAccessibilityService : AccessibilityService() {
                 for (token in viewIdTokens) {
                     if (viewId.contains(token)) {
                         return true
+                    }
+                }
+            }
+            if (requiredDescGroups.isNotEmpty()) {
+                val cd = node.contentDescription?.toString()?.lowercase()
+                if (!cd.isNullOrEmpty()) {
+                    for (group in requiredDescGroups) {
+                        for (kw in group) {
+                            if (cd.contains(kw)) descFound.add(kw)
+                        }
+                        if (group.all { descFound.contains(it) }) return true
                     }
                 }
             }

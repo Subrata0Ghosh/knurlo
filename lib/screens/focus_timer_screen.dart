@@ -1,9 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import '../config/app_branding.dart';
 import '../services/action_history_service.dart';
+import '../services/focus_stats_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -20,25 +20,30 @@ class FocusTimerScreen extends StatefulWidget {
   State<FocusTimerScreen> createState() => _FocusTimerScreenState();
 }
 
-class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProviderStateMixin {
+class _FocusTimerScreenState extends State<FocusTimerScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   int _subTab = 0; // 0 = Timer, 1 = Blocking, 2 = Wellbeing
 
   int _totalSeconds = 25 * 60;
   int _secondsRemaining = 25 * 60;
   bool _isRunning = false;
+  int _endTimeMs = 0;
+  bool _hasSyncedOnce = false;
+  bool _completingSession = false;
   Timer? _timer;
 
   String _currentTag = 'Deep Work';
   int _completedSessions = 0;
   int _totalFocusMinutesToday = 0;
-  final int _dailyGoalMinutes = 120;
+  int _dailyGoalMinutes = 120;
   bool _keepScreenAwake = true;
   bool _dndDuringFocus = false;
   bool _strictLockDuringFocus = false;
   bool _strictLockActive = false;
+  bool _notificationsAllowed = true;
   int _previousRingerMode = 2;
-  final int _shortBreakMinutes = 5;
-  final int _longBreakMinutes = 15;
+  int _shortBreakMinutes = 5;
+  int _longBreakMinutes = 15;
   bool _isBreakSession = false;
   List<Map<String, dynamic>> _sessionHistory = [];
 
@@ -63,6 +68,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _pulseController = AnimationController(vsync: this, duration: const Duration(seconds: 4))
       ..repeat(reverse: true);
     _loadFocusStats();
@@ -70,56 +76,259 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncTimerFromNative();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _pulseController.dispose();
     NativeBridge.setKeepScreenOn(false);
     super.dispose();
   }
 
-  String _todayKey() {
-    final now = DateTime.now();
-    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-  }
-
   Future<void> _loadFocusStats() async {
-    final prefs = await SharedPreferences.getInstance();
-    final today = _todayKey();
-    if (prefs.getString('focus_stats_date') != today) {
-      await prefs.setString('focus_stats_date', today);
-      await prefs.setInt('focus_sessions_today', 0);
-      await prefs.setInt('focus_minutes_today', 0);
-    }
-    final rawHist = prefs.getString('focus_session_history');
-    List<Map<String, dynamic>> hist = [];
-    if (rawHist != null && rawHist.isNotEmpty) {
-      try {
-        hist = (jsonDecode(rawHist) as List)
-            .map((e) => Map<String, dynamic>.from(e as Map))
-            .toList();
-      } catch (_) {}
-    }
+    final data = await FocusStatsService.loadTodayStatsAndPrefs();
+    final perms = await NativeBridge.checkPermissions();
     final strictCfg = await NativeBridge.getStrictLockConfig();
     final strictActive = (strictCfg['isActive'] as bool?) ?? false;
     if (mounted) {
       setState(() {
-        _completedSessions = prefs.getInt('focus_sessions_today') ?? 0;
-        _totalFocusMinutesToday = prefs.getInt('focus_minutes_today') ?? 0;
-        _sessionHistory = hist;
+        _completedSessions = (data['sessionsToday'] as int?) ?? 0;
+        _totalFocusMinutesToday = (data['minutesToday'] as int?) ?? 0;
+        _sessionHistory = List<Map<String, dynamic>>.from(
+          (data['history'] as List?) ?? const [],
+        );
+        _dailyGoalMinutes = (data['dailyGoalMinutes'] as int?) ?? 120;
+        _shortBreakMinutes = (data['shortBreakMinutes'] as int?) ?? 5;
+        _longBreakMinutes = (data['longBreakMinutes'] as int?) ?? 15;
+        _dndDuringFocus = (data['dndDuringFocus'] as bool?) ?? false;
+        _keepScreenAwake = (data['keepScreenAwake'] as bool?) ?? true;
+        _currentTag = (data['currentTag'] as String?) ?? 'Deep Work';
+        _notificationsAllowed = perms['notification'] ?? true;
         _strictLockActive = strictActive;
         if (strictActive) {
           _strictLockDuringFocus = true;
         }
       });
     }
+    await _syncTimerFromNative();
   }
 
-  Future<void> _persistFocusStats() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('focus_stats_date', _todayKey());
-    await prefs.setInt('focus_sessions_today', _completedSessions);
-    await prefs.setInt('focus_minutes_today', _totalFocusMinutesToday);
-    await prefs.setString('focus_session_history', jsonEncode(_sessionHistory));
+  Future<void> _syncTimerFromNative() async {
+    final perms = await NativeBridge.checkPermissions();
+    final st = await NativeBridge.getFocusTimerState();
+    final queuedDialog = await FocusStatsService.consumeQueuedCompletionDialog();
+    if (!mounted) return;
+
+    setState(() {
+      _notificationsAllowed = perms['notification'] ?? true;
+    });
+
+    final completedPending = (st['completedPending'] as bool?) ?? false;
+    if (completedPending) {
+      await NativeBridge.ackFocusTimerCompleted();
+      final mins = (st['completedMinutes'] as int?) ?? (_totalSeconds ~/ 60);
+      final wasBreak = (st['completedWasBreak'] as bool?) ?? false;
+      final tag = (st['completedTag'] as String?) ?? _currentTag;
+      final atMs = (st['completedAtMs'] as int?) ?? DateTime.now().millisecondsSinceEpoch;
+      _hasSyncedOnce = true;
+      await _onSessionComplete(
+        overrideMinutes: mins,
+        overrideWasBreak: wasBreak,
+        overrideTag: tag,
+        completedAtMs: atMs,
+        completedInBackground: true,
+      );
+      return;
+    }
+
+    if (queuedDialog != null) {
+      final refreshed = await FocusStatsService.loadTodayStatsAndPrefs();
+      if (!mounted) return;
+      setState(() {
+        _completedSessions = (refreshed['sessionsToday'] as int?) ?? _completedSessions;
+        _totalFocusMinutesToday = (refreshed['minutesToday'] as int?) ?? _totalFocusMinutesToday;
+        _sessionHistory = List<Map<String, dynamic>>.from(
+          (refreshed['history'] as List?) ?? _sessionHistory,
+        );
+        _isRunning = false;
+        _endTimeMs = 0;
+        _secondsRemaining = _totalSeconds;
+      });
+      _hasSyncedOnce = true;
+      _showCompletionDialog(
+        mins: (queuedDialog['minutes'] as int?) ?? (_totalSeconds ~/ 60),
+        wasBreak: (queuedDialog['wasBreak'] as bool?) ?? false,
+        tag: (queuedDialog['tag'] as String?) ?? _currentTag,
+      );
+      return;
+    }
+
+    final running = (st['isRunning'] as bool?) ?? false;
+    final rem = (st['remainingSeconds'] as int?) ?? 0;
+    final endMs = (st['endMs'] as int?) ?? 0;
+    final tot = (st['totalSeconds'] as int?) ?? _totalSeconds;
+    final isBreak = (st['isBreak'] as bool?) ?? _isBreakSession;
+    final tag = (st['tag'] as String?) ?? _currentTag;
+    final pausedRem = (st['pausedRemainingSeconds'] as int?) ?? 0;
+
+    if (running && rem > 0) {
+      setState(() {
+        _totalSeconds = tot > 0 ? tot : _totalSeconds;
+        _secondsRemaining = rem;
+        _endTimeMs = endMs;
+        _isBreakSession = isBreak;
+        _currentTag = tag;
+        _isRunning = true;
+      });
+      if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
+      _startUiTick();
+    } else if (!_isRunning && !_hasSyncedOnce && pausedRem > 0) {
+      setState(() {
+        _totalSeconds = tot > 0 ? tot : _totalSeconds;
+        _secondsRemaining = pausedRem;
+        _endTimeMs = 0;
+        _isBreakSession = isBreak;
+        _currentTag = tag;
+        _isRunning = false;
+      });
+    } else if (_isRunning && !running) {
+      _timer?.cancel();
+      setState(() {
+        _isRunning = false;
+        _endTimeMs = 0;
+        _totalSeconds = tot > 0 ? tot : _totalSeconds;
+        _secondsRemaining = pausedRem > 0 ? pausedRem : _totalSeconds;
+        _isBreakSession = isBreak;
+      });
+      NativeBridge.setKeepScreenOn(false);
+    }
+    _hasSyncedOnce = true;
+  }
+
+  void _startUiTick() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final rem = _endTimeMs > 0
+          ? ((_endTimeMs - DateTime.now().millisecondsSinceEpoch + 999) ~/ 1000)
+          : _secondsRemaining - 1;
+      if (rem > 0) {
+        if (mounted && rem != _secondsRemaining) {
+          setState(() => _secondsRemaining = rem);
+        }
+      } else {
+        _timer?.cancel();
+        _endTimeMs = 0;
+        NativeBridge.resetFocusTimer(
+          totalSeconds: _totalSeconds,
+          isBreak: _isBreakSession,
+          tag: _currentTag,
+        );
+        _onSessionComplete();
+      }
+    });
+  }
+
+  Future<void> _onSessionComplete({
+    int? overrideMinutes,
+    bool? overrideWasBreak,
+    String? overrideTag,
+    int? completedAtMs,
+    bool completedInBackground = false,
+  }) async {
+    if (_completingSession) return;
+    _completingSession = true;
+    try {
+      final mins = overrideMinutes ?? (_totalSeconds ~/ 60);
+      final wasBreak = overrideWasBreak ?? _isBreakSession;
+      final tag = overrideTag ?? _currentTag;
+
+      await FocusStatsService.recordCompletedSession(
+        minutes: mins,
+        wasBreak: wasBreak,
+        tag: tag,
+        completedAtMs: completedAtMs,
+      );
+      final updated = await FocusStatsService.loadTodayStatsAndPrefs();
+      if (!mounted) return;
+      setState(() {
+        _isRunning = false;
+        _endTimeMs = 0;
+        _completedSessions = (updated['sessionsToday'] as int?) ?? _completedSessions;
+        _totalFocusMinutesToday = (updated['minutesToday'] as int?) ?? _totalFocusMinutesToday;
+        _sessionHistory = List<Map<String, dynamic>>.from(
+          (updated['history'] as List?) ?? _sessionHistory,
+        );
+        _secondsRemaining = _totalSeconds;
+      });
+      NativeBridge.setKeepScreenOn(false);
+      if (!completedInBackground && _dndDuringFocus && !wasBreak) {
+        await NativeBridge.setRingerMode(_previousRingerMode);
+      }
+      HapticFeedback.mediumImpact();
+      _showCompletionDialog(mins: mins, wasBreak: wasBreak, tag: tag);
+    } finally {
+      _completingSession = false;
+    }
+  }
+
+  void _showCompletionDialog({
+    required int mins,
+    required bool wasBreak,
+    required String tag,
+  }) {
+    if (!mounted) return;
+    final c = AppTheme.of(context);
+    final isLight = Theme.of(context).brightness == Brightness.light;
+    final onSage = isLight ? Colors.white : const Color(0xFF0E110E);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: c.rule),
+        ),
+        title: Row(
+          children: [
+            Icon(wasBreak ? Icons.coffee_outlined : Icons.check_circle_outline_rounded,
+                color: c.sage, size: 24),
+            const SizedBox(width: 10),
+            Text(
+              wasBreak ? 'Break Complete' : 'Session Complete',
+              style: AppTheme.editorialDisplay(context, size: 20),
+            ),
+          ],
+        ),
+        content: Text(
+          wasBreak
+              ? 'Finished your $mins minute break. Ready for the next focus block.'
+              : 'Completed $mins minutes of $tag. Take a $_shortBreakMinutes min break?',
+          style: TextStyle(color: c.textSecondary, height: 1.4),
+        ),
+        actions: [
+          if (!wasBreak)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _resetTimer(_shortBreakMinutes, true);
+              },
+              child: Text('Take ${_shortBreakMinutes}m Break',
+                  style: TextStyle(color: c.cobalt, fontWeight: FontWeight.w700)),
+            ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: c.sage, foregroundColor: onSage),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadUsageStats() async {
@@ -152,9 +361,12 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
 
   Future<void> _startTimer() async {
     _timer?.cancel();
+    final remaining = _secondsRemaining > 0 ? _secondsRemaining : _totalSeconds;
+    int restoreRingerMode = -1;
     if (_dndDuringFocus && !_isBreakSession) {
       _previousRingerMode = await NativeBridge.getRingerMode();
       await NativeBridge.setRingerMode(0);
+      restoreRingerMode = _previousRingerMode;
     }
     if (_strictLockDuringFocus && !_isBreakSession) {
       final mins = (_totalSeconds / 60).ceil().clamp(1, 10080);
@@ -168,8 +380,19 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
         });
       }
     }
+    final endMs = await NativeBridge.scheduleFocusTimer(
+      totalSeconds: _totalSeconds,
+      remainingSeconds: remaining,
+      isBreak: _isBreakSession,
+      tag: _currentTag,
+      restoreRingerMode: restoreRingerMode,
+    );
     if (!mounted) return;
-    setState(() => _isRunning = true);
+    setState(() {
+      _endTimeMs = endMs;
+      _secondsRemaining = remaining;
+      _isRunning = true;
+    });
     if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
     await ActionHistoryService.recordEvent(
       actionName: _isBreakSession ? 'Break Timer Started' : 'Focus Session Started',
@@ -179,19 +402,20 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       details: '${_totalSeconds ~/ 60} min${_strictLockDuringFocus ? " • Strict Lock armed" : ""}',
     );
 
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (_secondsRemaining > 0) {
-        setState(() => _secondsRemaining--);
-      } else {
-        _timer?.cancel();
-        _onSessionComplete();
-      }
-    });
+    _startUiTick();
   }
 
   Future<void> _pauseTimer() async {
     _timer?.cancel();
-    setState(() => _isRunning = false);
+    final rem = _endTimeMs > 0
+        ? ((_endTimeMs - DateTime.now().millisecondsSinceEpoch + 999) ~/ 1000).clamp(0, _totalSeconds)
+        : _secondsRemaining;
+    setState(() {
+      _isRunning = false;
+      _endTimeMs = 0;
+      _secondsRemaining = rem;
+    });
+    await NativeBridge.pauseFocusTimer(rem);
     NativeBridge.setKeepScreenOn(false);
     if (_dndDuringFocus && !_isBreakSession) {
       await NativeBridge.setRingerMode(_previousRingerMode);
@@ -205,90 +429,15 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
       _isBreakSession = isBreak;
       _totalSeconds = mins * 60;
       _secondsRemaining = _totalSeconds;
+      _endTimeMs = 0;
       _isRunning = false;
     });
-    NativeBridge.setKeepScreenOn(false);
-  }
-
-  Future<void> _onSessionComplete() async {
-    final mins = _totalSeconds ~/ 60;
-    final wasBreak = _isBreakSession;
-    setState(() {
-      _isRunning = false;
-      if (!wasBreak) {
-        _completedSessions++;
-        _totalFocusMinutesToday += mins;
-        _sessionHistory.insert(0, {
-          'tag': _currentTag,
-          'minutes': mins,
-          'time': '${DateTime.now().hour.toString().padLeft(2, '0')}:${DateTime.now().minute.toString().padLeft(2, '0')}',
-        });
-        if (_sessionHistory.length > 10) {
-          _sessionHistory = _sessionHistory.take(10).toList();
-        }
-      }
-      _secondsRemaining = _totalSeconds;
-    });
-    NativeBridge.setKeepScreenOn(false);
-    if (_dndDuringFocus && !wasBreak) {
-      await NativeBridge.setRingerMode(_previousRingerMode);
-    }
-    await _persistFocusStats();
-    await ActionHistoryService.recordEvent(
-      actionName: wasBreak ? 'Break Completed' : 'Focus Session Completed',
-      category: HistoryCategory.focus,
-      triggerSource: TriggerSource.schedule,
-      relatedRule: _currentTag,
-      details: 'Logged $mins minutes',
+    NativeBridge.resetFocusTimer(
+      totalSeconds: _totalSeconds,
+      isBreak: isBreak,
+      tag: _currentTag,
     );
-
-    if (!mounted) return;
-    final c = AppTheme.of(context);
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    final onSage = isLight ? Colors.white : const Color(0xFF0E110E);
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: c.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: c.rule),
-        ),
-        title: Row(
-          children: [
-            Icon(wasBreak ? Icons.coffee_outlined : Icons.check_circle_outline_rounded,
-                color: c.sage, size: 24),
-            const SizedBox(width: 10),
-            Text(
-              wasBreak ? 'Break Complete' : 'Session Complete',
-              style: AppTheme.editorialDisplay(context, size: 20),
-            ),
-          ],
-        ),
-        content: Text(
-          wasBreak
-              ? 'Finished your $mins minute break. Ready for the next focus block.'
-              : 'Completed $mins minutes of $_currentTag. Take a $_shortBreakMinutes min break?',
-          style: TextStyle(color: c.textSecondary, height: 1.4),
-        ),
-        actions: [
-          if (!wasBreak)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _resetTimer(_shortBreakMinutes, true);
-              },
-              child: Text('Take ${_shortBreakMinutes}m Break',
-                  style: TextStyle(color: c.cobalt, fontWeight: FontWeight.w700)),
-            ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: c.sage, foregroundColor: onSage),
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
-    );
+    NativeBridge.setKeepScreenOn(false);
   }
 
   String _formatTime(int totalSecs) {
@@ -470,9 +619,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
               ),
             ),
             InkWell(
-              onTap: () {
+              onTap: () async {
                 final next = !_keepScreenAwake;
                 setState(() => _keepScreenAwake = next);
+                await FocusStatsService.saveFocusPrefs(keepScreenAwake: next);
                 if (_isRunning) NativeBridge.setKeepScreenOn(next);
               },
               borderRadius: BorderRadius.circular(10),
@@ -783,6 +933,36 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
 
         StudioSectionLabel(index: '01', title: 'Session Safeguards', accentColor: c.sage),
         const SizedBox(height: 8),
+        if (!_notificationsAllowed) ...[
+          StudioSheet(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            borderColor: c.ochre.withValues(alpha: 0.55),
+            child: Row(
+              children: [
+                Icon(Icons.notifications_off_outlined, color: c.ochre, size: 19),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Notifications are off — background timer alerts & shade countdown are hidden until enabled.',
+                    style: TextStyle(fontSize: 11.5, color: c.textSecondary, height: 1.35),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton(
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                    );
+                    await _syncTimerFromNative();
+                  },
+                  child: Text('Enable', style: TextStyle(color: c.ochre, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         StudioSheet(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           child: Column(
@@ -827,6 +1007,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
                     }
                   }
                   setState(() => _dndDuringFocus = v);
+                  await FocusStatsService.saveFocusPrefs(dndDuringFocus: v);
                 },
               ),
               Divider(height: 1, color: c.rule),
@@ -892,25 +1073,36 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
 
         StudioSectionLabel(index: '02', title: 'Daily Focus Log', accentColor: c.sage),
         const SizedBox(height: 8),
-        StudioSheet(
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Today: $_totalFocusMinutesToday / $_dailyGoalMinutes min',
-                    style: AppTheme.monoReadout(context, size: 13, weight: FontWeight.w700, color: c.ink),
-                  ),
-                  Text(
-                    '$_completedSessions sessions',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: c.sage),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              StudioMeterBar(progress: goalPercent, color: c.sage, height: 7),
-            ],
+        InkWell(
+          onTap: _showCustomDurationDialog,
+          borderRadius: BorderRadius.circular(14),
+          child: StudioSheet(
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Today: $_totalFocusMinutesToday / $_dailyGoalMinutes min',
+                      style: AppTheme.monoReadout(context, size: 13, weight: FontWeight.w700, color: c.ink),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$_completedSessions sessions',
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: c.sage),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(Icons.edit_outlined, size: 15, color: c.textMuted),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                StudioMeterBar(progress: goalPercent, color: c.sage, height: 7),
+              ],
+            ),
           ),
         ),
         if (_sessionHistory.isNotEmpty) ...[
@@ -1337,9 +1529,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
                   trailing: _currentTag == tag
                       ? Icon(Icons.check_rounded, color: c.sage)
                       : Icon(Icons.chevron_right_rounded, color: c.textMuted, size: 18),
-                  onTap: () {
+                  onTap: () async {
                     setState(() => _currentTag = tag);
-                    Navigator.pop(ctx);
+                    await FocusStatsService.saveFocusPrefs(currentTag: tag);
+                    if (ctx.mounted) Navigator.pop(ctx);
                   },
                 )),
           ],
@@ -1353,6 +1546,9 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
     final isLight = Theme.of(context).brightness == Brightness.light;
     final onSage = isLight ? Colors.white : const Color(0xFF0E110E);
     int customMins = _totalSeconds ~/ 60;
+    int shortBreak = _shortBreakMinutes;
+    int longBreak = _longBreakMinutes;
+    int dailyGoal = _dailyGoalMinutes;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -1361,36 +1557,100 @@ class _FocusTimerScreenState extends State<FocusTimerScreen> with TickerProvider
           borderRadius: BorderRadius.circular(18),
           side: BorderSide(color: c.rule),
         ),
-        title: Text('Focus Duration', style: AppTheme.editorialDisplay(context, size: 20)),
+        title: Text('Focus & Break Targets', style: AppTheme.editorialDisplay(context, size: 20)),
         content: StatefulBuilder(
-          builder: (_, setModal) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '$customMins min',
-                style: AppTheme.monoReadout(context, size: 28, weight: FontWeight.w700, color: c.sage),
-              ),
-              const SizedBox(height: 8),
-              Slider(
-                value: customMins.toDouble().clamp(5, 120),
-                min: 5,
-                max: 120,
-                divisions: 23,
-                activeColor: c.sage,
-                onChanged: (v) => setModal(() => customMins = v.toInt()),
-              ),
-            ],
+          builder: (_, setModal) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Text(
+                    '$customMins min',
+                    style: AppTheme.monoReadout(context, size: 28, weight: FontWeight.w700, color: c.sage),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text('Session Duration', style: TextStyle(fontSize: 12, color: c.textSecondary, fontWeight: FontWeight.w600)),
+                Slider(
+                  value: customMins.toDouble().clamp(5, 120),
+                  min: 5,
+                  max: 120,
+                  divisions: 23,
+                  activeColor: c.sage,
+                  onChanged: (v) => setModal(() => customMins = v.toInt()),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Short Break', style: TextStyle(fontSize: 12, color: c.textSecondary, fontWeight: FontWeight.w600)),
+                    Text('${shortBreak}m', style: AppTheme.monoReadout(context, size: 12.5, weight: FontWeight.w700, color: c.cobalt)),
+                  ],
+                ),
+                Slider(
+                  value: shortBreak.toDouble().clamp(1, 30),
+                  min: 1,
+                  max: 30,
+                  divisions: 29,
+                  activeColor: c.cobalt,
+                  onChanged: (v) => setModal(() => shortBreak = v.toInt()),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Long Break', style: TextStyle(fontSize: 12, color: c.textSecondary, fontWeight: FontWeight.w600)),
+                    Text('${longBreak}m', style: AppTheme.monoReadout(context, size: 12.5, weight: FontWeight.w700, color: c.cobalt)),
+                  ],
+                ),
+                Slider(
+                  value: longBreak.toDouble().clamp(5, 60),
+                  min: 5,
+                  max: 60,
+                  divisions: 11,
+                  activeColor: c.cobalt,
+                  onChanged: (v) => setModal(() => longBreak = v.toInt()),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Daily Focus Goal', style: TextStyle(fontSize: 12, color: c.textSecondary, fontWeight: FontWeight.w600)),
+                    Text('${dailyGoal}m', style: AppTheme.monoReadout(context, size: 12.5, weight: FontWeight.w700, color: c.sage)),
+                  ],
+                ),
+                Slider(
+                  value: dailyGoal.toDouble().clamp(15, 480),
+                  min: 15,
+                  max: 480,
+                  divisions: 31,
+                  activeColor: c.sage,
+                  onChanged: (v) => setModal(() => dailyGoal = v.toInt()),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: c.sage, foregroundColor: onSage),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
-              _resetTimer(customMins);
+              setState(() {
+                _shortBreakMinutes = shortBreak;
+                _longBreakMinutes = longBreak;
+                _dailyGoalMinutes = dailyGoal;
+              });
+              await FocusStatsService.saveFocusPrefs(
+                shortBreakMinutes: shortBreak,
+                longBreakMinutes: longBreak,
+                dailyGoalMinutes: dailyGoal,
+              );
+              if (!_isRunning) {
+                _resetTimer(_isBreakSession ? shortBreak : customMins, _isBreakSession);
+              }
             },
-            child: const Text('Set'),
+            child: const Text('Save'),
           ),
         ],
       ),

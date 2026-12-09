@@ -5,6 +5,7 @@ import '../config/app_branding.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
 import '../services/action_history_service.dart';
+import '../services/focus_stats_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -28,6 +29,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   bool _chargingAlertEnabled = false;
   int _chargingTargetLevel = 90;
   bool _quickNotificationEnabled = true;
+  bool _notificationsAllowed = true;
   bool _strictLockActive = false;
   bool _deviceAdminActive = false;
   int _historyRetentionDays = 30;
@@ -66,12 +68,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     final pad = await NativeBridge.getControlPadConfig();
     final strictCfg = await NativeBridge.getStrictLockConfig();
     final quickNotif = await NativeBridge.getQuickNotificationEnabled();
+    final perms = await NativeBridge.checkPermissions();
     final retDays = await ActionHistoryService.getRetentionDays();
     if (mounted) {
       setState(() {
         _chargingAlertEnabled = (charging['enabled'] as bool?) ?? false;
         _chargingTargetLevel = (charging['targetLevel'] as int?) ?? 90;
         _quickNotificationEnabled = quickNotif;
+        _notificationsAllowed = perms['notification'] ?? true;
         _strictLockActive = (strictCfg['isActive'] as bool?) ?? false;
         _deviceAdminActive = (strictCfg['deviceAdminActive'] as bool?) ?? false;
         _padConfig = pad;
@@ -93,15 +97,17 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       final customMode = await SmartModeController.getCustomModeConfig();
       final appProfiles = await NativeBridge.getAppProfilesConfig();
       final retentionDays = await ActionHistoryService.getRetentionDays();
+      final focusSection = await FocusStatsService.exportBackupSection();
 
       final backup = {
         'app': AppBranding.appName,
-        'version': 3,
+        'version': 4,
         'exportedAt': DateTime.now().toIso8601String(),
         'theme': widget.themeController.mode.name,
         'favoriteActions': favorites,
         'customMode': customMode,
         'appProfiles': appProfiles,
+        'focus': focusSection,
         'historyRetentionDays': retentionDays,
         'chargingAlert': {'enabled': _chargingAlertEnabled, 'targetLevel': _chargingTargetLevel},
         'controlPad': _padConfig,
@@ -245,6 +251,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       if (data['historyRetentionDays'] is num) {
         await ActionHistoryService.setRetentionDays((data['historyRetentionDays'] as num).toInt());
       }
+      if (data['focus'] is Map) {
+        await FocusStatsService.restoreBackupSection(Map<String, dynamic>.from(data['focus'] as Map));
+      }
       await ActionHistoryService.recordEvent(
         actionName: 'Settings Backup Restored',
         category: HistoryCategory.mode,
@@ -324,6 +333,34 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
                 const SectionHeader(title: 'Notifications'),
                 const SizedBox(height: 10),
+                if (!_notificationsAllowed) ...[
+                  DashboardCard(
+                    child: Row(
+                      children: [
+                        Icon(Icons.notifications_off_outlined, color: c.ochre, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Android notification permission is off. Quick controls, battery target & Focus alerts are muted until allowed.',
+                            style: TextStyle(fontSize: 12, color: c.textSecondary, height: 1.35),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const PermissionCentreScreen()),
+                            );
+                            await _loadSettings();
+                          },
+                          child: Text('Allow', style: TextStyle(color: c.ochre, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 DashboardCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

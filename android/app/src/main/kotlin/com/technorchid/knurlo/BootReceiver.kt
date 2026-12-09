@@ -20,6 +20,7 @@ class BootReceiver : BroadcastReceiver() {
             if (prefs.getBoolean(WallpaperHelper.KEY_WP_ENABLED, false)) {
                 WallpaperHelper.scheduleAlarm(appCtx)
             }
+            FocusTimerManager.rescheduleOnBoot(appCtx)
         }
     }
 }

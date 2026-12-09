@@ -308,6 +308,103 @@ class NativeBridge {
     }
   }
 
+  // --- Background Focus / Break Chronometer ---
+  static Future<int> scheduleFocusTimer({
+    required int totalSeconds,
+    required int remainingSeconds,
+    required bool isBreak,
+    required String tag,
+    int restoreRingerMode = -1,
+  }) async {
+    try {
+      final int? endMs = await _channel.invokeMethod('scheduleFocusTimer', {
+        'totalSeconds': totalSeconds,
+        'remainingSeconds': remainingSeconds,
+        'isBreak': isBreak,
+        'tag': tag,
+        'restoreRingerMode': restoreRingerMode,
+      });
+      return endMs ?? (DateTime.now().millisecondsSinceEpoch + remainingSeconds * 1000);
+    } catch (_) {
+      return DateTime.now().millisecondsSinceEpoch + remainingSeconds * 1000;
+    }
+  }
+
+  static Future<void> pauseFocusTimer(int remainingSeconds) async {
+    try {
+      await _channel.invokeMethod('pauseFocusTimer', {
+        'remainingSeconds': remainingSeconds,
+      });
+    } catch (_) {}
+  }
+
+  static Future<void> resetFocusTimer({
+    required int totalSeconds,
+    required bool isBreak,
+    required String tag,
+  }) async {
+    try {
+      await _channel.invokeMethod('resetFocusTimer', {
+        'totalSeconds': totalSeconds,
+        'isBreak': isBreak,
+        'tag': tag,
+      });
+    } catch (_) {}
+  }
+
+  static Future<Map<String, dynamic>> getFocusTimerState() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getFocusTimerState');
+      if (res == null) {
+        return {
+          'isRunning': false,
+          'endMs': 0,
+          'totalSeconds': 25 * 60,
+          'remainingSeconds': 0,
+          'pausedRemainingSeconds': 0,
+          'isBreak': false,
+          'tag': 'Deep Work',
+          'completedPending': false,
+        };
+      }
+      return Map<String, dynamic>.from(res);
+    } catch (_) {
+      return {
+        'isRunning': false,
+        'endMs': 0,
+        'totalSeconds': 25 * 60,
+        'remainingSeconds': 0,
+        'pausedRemainingSeconds': 0,
+        'isBreak': false,
+        'tag': 'Deep Work',
+        'completedPending': false,
+      };
+    }
+  }
+
+  static Future<void> ackFocusTimerCompleted() async {
+    try {
+      await _channel.invokeMethod('ackFocusTimerCompleted');
+    } catch (_) {}
+  }
+
+  static Future<int> consumePendingTab() async {
+    try {
+      final int? tab = await _channel.invokeMethod('consumePendingTab');
+      return tab ?? -1;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  static void setTabOpenListener(void Function(int tabIndex) onOpenTab) {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'openTab' && call.arguments is int) {
+        onOpenTab(call.arguments as int);
+      }
+    });
+  }
+
   static Future<bool> requestDeviceAdmin() async {
     try {
       final bool? res = await _channel.invokeMethod('requestDeviceAdmin');

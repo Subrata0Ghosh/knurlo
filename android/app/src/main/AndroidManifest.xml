@@ -107,6 +107,11 @@
             android:name=".WallpaperChangeReceiver"
             android:exported="false" />
 
+        <!-- Background Focus/Break timer completion receiver -->
+        <receiver
+            android:name=".FocusTimerReceiver"
+            android:exported="false" />
+
         <!-- Device Admin Receiver to guard against uninstall during Strict Focus Lock -->
         <receiver
             android:name=".AzovynDeviceAdminReceiver"

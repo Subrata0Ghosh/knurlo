@@ -18,8 +18,12 @@ object QuickNotificationManager {
 
     const val CHANNEL_ID = "button_assistant_controls_channel"
     const val PAYMENT_CHANNEL_ID = "button_assistant_payment_channel"
+    const val FOCUS_ONGOING_CHANNEL_ID = "knurlo_focus_ongoing_channel"
+    const val FOCUS_ALERT_CHANNEL_ID = "knurlo_focus_alert_channel"
     const val NOTIFICATION_ID = 1001
     const val REENABLE_A11Y_NOTIFICATION_ID = 1002
+    const val FOCUS_ONGOING_NOTIFICATION_ID = 1003
+    const val FOCUS_COMPLETE_NOTIFICATION_ID = 1004
 
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -48,6 +52,30 @@ object QuickNotificationManager {
                 setShowBadge(false)
             }
             notificationManager.createNotificationChannel(payChannel)
+
+            val focusOngoingChannel = NotificationChannel(
+                FOCUS_ONGOING_CHANNEL_ID,
+                "Focus Timer Progress",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows the live background Focus / Break countdown"
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            notificationManager.createNotificationChannel(focusOngoingChannel)
+
+            val focusAlertChannel = NotificationChannel(
+                FOCUS_ALERT_CHANNEL_ID,
+                "Focus Completion Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifies when a background Focus or Break session completes"
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            notificationManager.createNotificationChannel(focusAlertChannel)
         }
     }
 
@@ -190,5 +218,112 @@ object QuickNotificationManager {
     fun cancelReenableAccessibilityPrompt(context: Context) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(REENABLE_A11Y_NOTIFICATION_ID)
+    }
+
+    fun showFocusRunningNotification(
+        context: Context,
+        endTimeMs: Long,
+        isBreak: Boolean,
+        tag: String
+    ) {
+        createNotificationChannel(context)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_tab", 2)
+        }
+        val flag = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pending = PendingIntent.getActivity(context, 201, openAppIntent, flag)
+
+        val pausePending = PendingIntent.getBroadcast(
+            context,
+            203,
+            Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_FOCUS_PAUSE
+            },
+            flag
+        )
+        val stopPending = PendingIntent.getBroadcast(
+            context,
+            204,
+            Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_FOCUS_STOP
+            },
+            flag
+        )
+
+        val title = if (isBreak) "Knurlo • Break Running" else "Knurlo • Focus ($tag)"
+        val text = if (isBreak) "Break countdown active in background" else "Stay focused — tap to return to chronometer"
+
+        val builder = NotificationCompat.Builder(context, FOCUS_ONGOING_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_button)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setWhen(endTimeMs)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setContentIntent(pending)
+            .addAction(R.drawable.ic_stat_button, "Pause", pausePending)
+            .addAction(R.drawable.ic_stat_button, "Stop", stopPending)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            builder.setChronometerCountDown(true)
+        }
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(FOCUS_ONGOING_NOTIFICATION_ID, builder.build())
+    }
+
+    fun cancelFocusRunningNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(FOCUS_ONGOING_NOTIFICATION_ID)
+    }
+
+    fun showFocusCompletedNotification(
+        context: Context,
+        minutes: Int,
+        isBreak: Boolean,
+        tag: String
+    ) {
+        createNotificationChannel(context)
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("open_tab", 2)
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            202,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = if (isBreak) "Break Complete" else "Focus Session Complete"
+        val body = if (isBreak) {
+            "Finished your $minutes min break. Ready for the next focus block."
+        } else {
+            "Completed $minutes minutes of $tag."
+        }
+
+        val notification = NotificationCompat.Builder(context, FOCUS_ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_button)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(pending)
+            .build()
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(FOCUS_COMPLETE_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelFocusCompletedNotification(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(FOCUS_COMPLETE_NOTIFICATION_ID)
     }
 }

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_branding.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
+import '../services/focus_stats_service.dart';
 import '../services/native_bridge.dart';
 import '../theme/app_theme.dart';
 import '../widgets/modemint_components.dart';
@@ -61,7 +61,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     _themeController = widget.themeController ?? ThemeController();
     WidgetsBinding.instance.addObserver(this);
+    NativeBridge.setTabOpenListener(_switchToTab);
     _initialize();
+  }
+
+  void _switchToTab(int idx) {
+    if (!mounted || idx < 0 || idx > 3) return;
+    setState(() {
+      _selectedTabIndex = idx;
+      _visitedTabs.add(idx);
+    });
+    if (idx == 0) _refreshDashboard();
   }
 
   @override
@@ -81,11 +91,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     try {
       await _settings.load();
       await _refreshDashboard();
+      final pendingTab = await NativeBridge.consumePendingTab();
+      if (pendingTab >= 0) {
+        _switchToTab(pendingTab);
+      }
     } catch (_) {}
   }
 
   Future<void> _refreshDashboard() async {
     try {
+      await FocusStatsService.reconcileBackgroundCompletion(queueDialogForFocusScreen: true);
+      final focusData = await FocusStatsService.loadTodayStatsAndPrefs();
       final perms = await NativeBridge.checkPermissions();
       final activeMode = await SmartModeController.getActiveMode();
       final favs = await SmartModeController.getFavoriteActions();
@@ -98,15 +114,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final bat = await NativeBridge.getBatteryInfo();
       final profilesCfg = await NativeBridge.getAppProfilesConfig();
 
-      final prefs = await SharedPreferences.getInstance();
-      final now = DateTime.now();
-      final todayStr = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final focusMins = prefs.getString('focus_stats_date') == todayStr
-          ? (prefs.getInt('focus_minutes_today') ?? 0)
-          : 0;
-      final focusSess = prefs.getString('focus_stats_date') == todayStr
-          ? (prefs.getInt('focus_sessions_today') ?? 0)
-          : 0;
+      final focusMins = (focusData['minutesToday'] as int?) ?? 0;
+      final focusSess = (focusData['sessionsToday'] as int?) ?? 0;
 
       int screenMins = 0;
       int unlocks = 0;

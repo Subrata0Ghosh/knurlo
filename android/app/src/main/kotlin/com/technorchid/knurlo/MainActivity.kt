@@ -61,6 +61,8 @@ class MainActivity : FlutterActivity() {
     private var pendingBackupJson: String = ""
 
     private var isTorchEnabled = false
+    private var appChannel: MethodChannel? = null
+    private var pendingOpenTab: Int = -1
     private var sensorManager: SensorManager? = null
     private var accelerometer: Sensor? = null
     private var shakeAction: String = "none" // "none", "torch", "lock"
@@ -95,6 +97,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pendingOpenTab = intent?.getIntExtra("open_tab", -1) ?: -1
 
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -108,7 +111,9 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
         }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        appChannel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "checkPermissions" -> {
                     val a11yGranted = try {
@@ -513,6 +518,53 @@ class MainActivity : FlutterActivity() {
                     } else {
                         result.success(false)
                     }
+                }
+
+                // --- Background Focus / Break Chronometer ---
+                "scheduleFocusTimer" -> {
+                    val totalSeconds = (call.argument<Int>("totalSeconds") ?: (25 * 60)).coerceAtLeast(1)
+                    val remainingSeconds = (call.argument<Int>("remainingSeconds") ?: totalSeconds).coerceAtLeast(1)
+                    val isBreak = call.argument<Boolean>("isBreak") ?: false
+                    val tag = call.argument<String>("tag") ?: "Deep Work"
+                    val restoreRingerMode = call.argument<Int>("restoreRingerMode") ?: -1
+                    val endMs = FocusTimerManager.startOrResume(
+                        this,
+                        totalSeconds,
+                        remainingSeconds,
+                        isBreak,
+                        tag,
+                        restoreRingerMode
+                    )
+                    result.success(endMs)
+                }
+
+                "pauseFocusTimer" -> {
+                    val remainingSeconds = (call.argument<Int>("remainingSeconds") ?: 0).coerceAtLeast(0)
+                    FocusTimerManager.pause(this, remainingSeconds)
+                    result.success(true)
+                }
+
+                "resetFocusTimer" -> {
+                    val totalSeconds = (call.argument<Int>("totalSeconds") ?: (25 * 60)).coerceAtLeast(1)
+                    val isBreak = call.argument<Boolean>("isBreak") ?: false
+                    val tag = call.argument<String>("tag") ?: "Deep Work"
+                    FocusTimerManager.reset(this, totalSeconds, isBreak, tag)
+                    result.success(true)
+                }
+
+                "getFocusTimerState" -> {
+                    result.success(FocusTimerManager.getState(this))
+                }
+
+                "ackFocusTimerCompleted" -> {
+                    FocusTimerManager.acknowledgeCompleted(this)
+                    result.success(true)
+                }
+
+                "consumePendingTab" -> {
+                    val tab = pendingOpenTab
+                    pendingOpenTab = -1
+                    result.success(tab)
                 }
 
                 // --- Strict Focus Lock & Device Admin Uninstall Protection ---
@@ -1701,6 +1753,19 @@ class MainActivity : FlutterActivity() {
             dpm.isAdminActive(comp)
         } catch (_: Exception) {
             false
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val tab = intent.getIntExtra("open_tab", -1)
+        if (tab >= 0) {
+            pendingOpenTab = tab
+            try {
+                appChannel?.invokeMethod("openTab", tab)
+            } catch (_: Exception) {
+            }
         }
     }
 
