@@ -61,6 +61,8 @@ class ButtonAccessibilityService : AccessibilityService() {
     private var lastBlockedLaunchMs: Long = 0L
     private var lastWebsiteScanMs: Long = 0L
     private var lastTamperScanMs: Long = 0L
+    private var lastAppLimitCheckPkg: String = ""
+    private var lastAppLimitCheckMs: Long = 0L
 
     // Short-Video tracking state
     private var wasInShortFeed = false
@@ -156,7 +158,7 @@ class ButtonAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. SCHEDULED APP BLOCKER
+        // 3. SCHEDULED APP BLOCKER & DAILY APP TIME LIMITS
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) {
@@ -174,6 +176,27 @@ class ButtonAccessibilityService : AccessibilityService() {
                     )
                 }
                 return
+            }
+
+            val now = System.currentTimeMillis()
+            val limits = AppShieldConfig.getAppDailyLimits(this)
+            if (limits.containsKey(pkg) &&
+                (pkg != lastAppLimitCheckPkg || now - lastAppLimitCheckMs > 4000L)
+            ) {
+                lastAppLimitCheckPkg = pkg
+                lastAppLimitCheckMs = now
+                val exceeded = AppShieldConfig.checkExceededDailyAppLimit(this, pkg)
+                if (exceeded != null && now - lastBlockedLaunchMs > 1000L) {
+                    lastBlockedLaunchMs = now
+                    val appLabel = resolveAppName(pkg)
+                    launchBlockedScreen(
+                        badge = "DAILY APP LIMIT",
+                        title = "$appLabel Limit Reached",
+                        subtitle = "Used ${exceeded.first}m / ${exceeded.second}m today.\nResets automatically at midnight.",
+                        isShorts = false
+                    )
+                    return
+                }
             }
         }
 
@@ -811,27 +834,13 @@ class ButtonAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun volumeUp(): Boolean {
-        return if (Build.VERSION.SDK_INT >= 34) {
-            performGlobalAction(16)
-        } else {
-            false
-        }
-    }
+    fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
-    fun volumeDown(): Boolean {
-        return if (Build.VERSION.SDK_INT >= 34) {
-            performGlobalAction(17)
-        } else {
-            false
-        }
-    }
+    fun performBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
-    fun volumeMute(): Boolean {
-        return if (Build.VERSION.SDK_INT >= 34) {
-            performGlobalAction(18)
-        } else {
-            false
-        }
-    }
+    fun openRecents(): Boolean = performGlobalAction(GLOBAL_ACTION_RECENTS)
+
+    fun openNotifications(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+    fun openQuickSettings(): Boolean = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
 }

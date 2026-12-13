@@ -73,7 +73,17 @@ class SmartModeController {
   static const String _keyActiveMode = 'modemint_active_mode';
   static const String _keyCustomConfig = 'modemint_custom_mode_cfg';
   static const String _keyFavoriteActions = 'modemint_favorite_actions';
+  static const String _keyPinnedBenchTools = 'modemint_pinned_bench_tools';
   static const String _keyRecentTools = 'modemint_recent_tools';
+
+  static const List<String> defaultQuickActionIds = [
+    'lock',
+    'screenshot',
+    'torch',
+    'volume',
+    'power',
+    'awake',
+  ];
 
   static const List<String> allQuickActionIds = [
     'lock',
@@ -82,6 +92,16 @@ class SmartModeController {
     'volume',
     'power',
     'awake',
+    'dim',
+    'pay_safe',
+    'notif',
+  ];
+
+  static const List<String> defaultPinnedBenchTools = [
+    'Torch',
+    'Keep Awake',
+    'Extra Dim',
+    'Mute Ring',
   ];
 
   static const List<SmartModeDescriptor> modes = [
@@ -179,13 +199,26 @@ class SmartModeController {
   static Future<List<String>> getFavoriteActions() async {
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList(_keyFavoriteActions);
-    if (list == null || list.isEmpty) return List<String>.from(allQuickActionIds);
-    return list;
+    if (list == null || list.isEmpty) return List<String>.from(defaultQuickActionIds);
+    final valid = list.where((id) => allQuickActionIds.contains(id)).toList();
+    return valid.isEmpty ? List<String>.from(defaultQuickActionIds) : valid;
   }
 
   static Future<void> saveFavoriteActions(List<String> actions) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_keyFavoriteActions, actions);
+  }
+
+  static Future<List<String>> getPinnedBenchTools() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_keyPinnedBenchTools);
+    if (list == null || list.isEmpty) return List<String>.from(defaultPinnedBenchTools);
+    return list;
+  }
+
+  static Future<void> savePinnedBenchTools(List<String> tools) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_keyPinnedBenchTools, tools);
   }
 
   static Future<List<String>> getRecentTools() async {
@@ -596,9 +629,14 @@ class SmartModeController {
         trackItem('extraDimEnabled', 'Extra Dim', false);
         await NativeBridge.setKeepScreenOn(false);
         trackItem('keepAwake', 'Keep Screen Awake', false);
-        await NativeBridge.setRingerMode(2);
-        trackItem('ringerMode', 'Ringer Mode', 2);
-        applied.add('Ringer Normal, Extra Dim OFF');
+        final ringerOk = await NativeBridge.setRingerMode(2);
+        if (ringerOk) {
+          trackItem('ringerMode', 'Ringer Mode', 2);
+          applied.add('Ringer Normal, Extra Dim OFF');
+        } else {
+          missing.add('Do Not Disturb Access (to exit Silent mode)');
+          applied.add('Extra Dim OFF');
+        }
         if (overlay && a11y) {
           await NativeBridge.setOverlayServiceEnabled(true);
           trackItem('overlayEnabled', 'Floating Controls', true);

@@ -333,6 +333,7 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                     if (res != null) {
                       setState(() => _galleryUris = res);
                       await _loadMissingThumbs(res);
+                      if (_enabled) await _saveConfig();
                     }
                   },
                 ),
@@ -441,10 +442,12 @@ class _WallpaperScreenState extends State<WallpaperScreen> {
                       final res = await NativeBridge.pickWallpaperFolder();
                       if (res != null && mounted) {
                         setState(() {
+                          _source = 'folder';
                           _folderUri = (res['folderUri'] as String?) ?? '';
                           _folderName = (res['folderName'] as String?) ?? 'Selected Folder';
                           _folderImageCount = (res['folderImageCount'] as int?) ?? 0;
                         });
+                        if (_enabled) await _saveConfig();
                       }
                     },
                     child: const Text('Choose', style: TextStyle(fontWeight: FontWeight.w700)),

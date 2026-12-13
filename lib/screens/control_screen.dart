@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/app_settings.dart';
 import '../models/smart_mode.dart';
@@ -13,11 +14,13 @@ import 'settings_screen.dart';
 class ControlScreen extends StatefulWidget {
   final ThemeController themeController;
   final VoidCallback? onStateChanged;
+  final ValueListenable<int>? refreshSignal;
 
   const ControlScreen({
     super.key,
     required this.themeController,
     this.onStateChanged,
+    this.refreshSignal,
   });
 
   @override
@@ -45,11 +48,17 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.refreshSignal?.addListener(_onExternalRefresh);
     _loadAll();
+  }
+
+  void _onExternalRefresh() {
+    if (mounted) _loadAll();
   }
 
   @override
   void dispose() {
+    widget.refreshSignal?.removeListener(_onExternalRefresh);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -151,6 +160,33 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
                 children: [
                   _buildFloatingConsoleDeck(c, isRunning: isRunning),
+                  if (_permissions['pillSnoozed'] == true) ...[
+                    const SizedBox(height: 12),
+                    StudioSheet(
+                      leftAccent: c.ochre,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.visibility_off_outlined, color: c.ochre, size: 19),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Floating capsule is snoozed for 30 min.',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: c.textPrimary),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await NativeBridge.restoreSnoozedPill();
+                              await _loadAll();
+                              widget.onStateChanged?.call();
+                            },
+                            child: Text('Restore Now', style: TextStyle(color: c.signal, fontWeight: FontWeight.w800)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   FeatureStatusCard(
                     icon: Icons.layers_outlined,
@@ -438,6 +474,58 @@ class _ControlScreenState extends State<ControlScreen> with WidgetsBindingObserv
                 onTap: () async {
                   await SmartModeController.recordToolUsage('Screenshot');
                   final ok = await NativeBridge.takeScreenshot();
+                  if (!ok && mounted) _showA11yHint();
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: QuickActionButton(
+                icon: Icons.arrow_back_rounded,
+                label: 'Back',
+                accentColor: c.textPrimary,
+                onTap: () async {
+                  final ok = await NativeBridge.performBack();
+                  if (!ok && mounted) _showA11yHint();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: QuickActionButton(
+                icon: Icons.home_outlined,
+                label: 'Home',
+                accentColor: c.sage,
+                onTap: () async {
+                  final ok = await NativeBridge.goHome();
+                  if (!ok && mounted) _showA11yHint();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: QuickActionButton(
+                icon: Icons.view_carousel_outlined,
+                label: 'Recents',
+                accentColor: c.cobalt,
+                onTap: () async {
+                  final ok = await NativeBridge.openRecents();
+                  if (!ok && mounted) _showA11yHint();
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: QuickActionButton(
+                icon: Icons.notifications_none_rounded,
+                label: 'Shade',
+                accentColor: c.ochre,
+                onTap: () async {
+                  final ok = await NativeBridge.openNotifications();
                   if (!ok && mounted) _showA11yHint();
                 },
               ),

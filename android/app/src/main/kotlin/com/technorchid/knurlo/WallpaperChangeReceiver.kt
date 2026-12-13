@@ -16,7 +16,9 @@ class WallpaperChangeReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         Executors.newSingleThreadExecutor().execute {
             try {
-                WallpaperHelper.applyNextWallpaper(context.applicationContext)
+                val appCtx = context.applicationContext
+                WallpaperHelper.applyNextWallpaper(appCtx)
+                WallpaperHelper.updateNextScheduledTimestamp(appCtx)
             } finally {
                 pendingResult.finish()
             }

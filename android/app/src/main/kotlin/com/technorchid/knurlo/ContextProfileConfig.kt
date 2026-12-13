@@ -108,7 +108,12 @@ object ContextProfileConfig {
         "keep_awake",
         "flashlight",
         "pay_safe",
-        "hide_30m"
+        "hide_30m",
+        "nav_home",
+        "nav_back",
+        "nav_recents",
+        "notif_shade",
+        "quick_settings"
     )
 
     fun defaultActions(): List<ProfileActionItem> = listOf(
@@ -123,7 +128,12 @@ object ContextProfileConfig {
         ProfileActionItem("flashlight", false),
         ProfileActionItem("volume_panel", false),
         ProfileActionItem("pay_safe", true),
-        ProfileActionItem("hide_30m", true)
+        ProfileActionItem("hide_30m", true),
+        ProfileActionItem("nav_back", false),
+        ProfileActionItem("nav_home", false),
+        ProfileActionItem("nav_recents", false),
+        ProfileActionItem("notif_shade", false),
+        ProfileActionItem("quick_settings", false)
     )
 
     fun builtInDefaultProfile(context: Context? = null): AppControlProfile {
@@ -147,7 +157,12 @@ object ContextProfileConfig {
             ProfileActionItem("flashlight", false),
             ProfileActionItem("volume_panel", false),
             ProfileActionItem("pay_safe", prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, true)),
-            ProfileActionItem("hide_30m", prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, true))
+            ProfileActionItem("hide_30m", prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, true)),
+            ProfileActionItem("nav_back", false),
+            ProfileActionItem("nav_home", false),
+            ProfileActionItem("nav_recents", false),
+            ProfileActionItem("notif_shade", false),
+            ProfileActionItem("quick_settings", false)
         )
         return AppControlProfile(
             packageName = DEFAULT_PACKAGE,
@@ -206,11 +221,59 @@ object ContextProfileConfig {
             AppShieldConfig.prefs(context).edit()
                 .putString(KEY_DEFAULT_PROFILE_JSON, toJsonObject(profile).toString())
                 .apply()
+            syncDefaultProfileToControlPad(context, profile)
             return
         }
         val list = getAllProfiles(context).filter { it.packageName != profile.packageName }.toMutableList()
         list.add(profile)
         saveProfileList(context, list)
+    }
+
+    fun syncControlPadToDefaultProfile(context: Context) {
+        val prefs = AppShieldConfig.prefs(context)
+        val raw = prefs.getString(KEY_DEFAULT_PROFILE_JSON, null) ?: return
+        val current = try {
+            fromJsonObject(JSONObject(raw))
+        } catch (_: Exception) {
+            return
+        }
+        val showLock = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_LOCK, true)
+        val showPower = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_POWER, true)
+        val showVolume = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_VOLUME, true)
+        val showShot = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_SCREENSHOT, true)
+        val showPay = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, true)
+        val showHide = prefs.getBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, true)
+
+        val updatedActions = current.actions.map { item ->
+            when (item.id) {
+                "lock" -> item.copy(enabled = showLock)
+                "power" -> item.copy(enabled = showPower)
+                "volume_down", "volume_up", "volume_mute" -> item.copy(enabled = showVolume)
+                "screenshot" -> item.copy(enabled = showShot)
+                "pay_safe" -> item.copy(enabled = showPay)
+                "hide_30m" -> item.copy(enabled = showHide)
+                else -> item
+            }
+        }
+        prefs.edit()
+            .putString(KEY_DEFAULT_PROFILE_JSON, toJsonObject(current.copy(actions = updatedActions)).toString())
+            .apply()
+    }
+
+    fun syncDefaultProfileToControlPad(context: Context, profile: AppControlProfile) {
+        if (profile.packageName != DEFAULT_PACKAGE) return
+        val enabled = profile.actions.filter { it.enabled }.map { it.id }.toSet()
+        AppShieldConfig.prefs(context).edit()
+            .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_LOCK, enabled.contains("lock"))
+            .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_POWER, enabled.contains("power"))
+            .putBoolean(
+                FloatingOverlayService.KEY_PAD_SHOW_VOLUME,
+                enabled.contains("volume_down") || enabled.contains("volume_up") || enabled.contains("volume_mute")
+            )
+            .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_SCREENSHOT, enabled.contains("screenshot"))
+            .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, enabled.contains("pay_safe"))
+            .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, enabled.contains("hide_30m"))
+            .apply()
     }
 
     fun deleteProfile(context: Context, packageName: String) {

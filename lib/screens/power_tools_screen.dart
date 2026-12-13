@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/smart_mode.dart';
 import '../services/native_bridge.dart';
@@ -9,14 +10,15 @@ import 'wallpaper_screen.dart';
 
 class PowerToolsScreen extends StatefulWidget {
   final ThemeController? themeController;
+  final ValueListenable<int>? refreshSignal;
 
-  const PowerToolsScreen({super.key, this.themeController});
+  const PowerToolsScreen({super.key, this.themeController, this.refreshSignal});
 
   @override
   State<PowerToolsScreen> createState() => _PowerToolsScreenState();
 }
 
-class _PowerToolsScreenState extends State<PowerToolsScreen> {
+class _PowerToolsScreenState extends State<PowerToolsScreen> with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -28,6 +30,7 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
   Map<String, dynamic> _volumes = {};
   bool _extraDimEnabled = false;
   double _extraDimOpacity = 0.35;
+  double _extraDimWarmth = 0.0;
   String _shakeAction = 'none';
   bool _wallpaperEnabled = false;
   String _wallpaperMode = 'shuffle';
@@ -35,17 +38,34 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
   int _wallpaperCount = 0;
   bool _chargingAlertEnabled = false;
   int _chargingTargetLevel = 90;
-  List<String> _pinnedActions = ['Torch', 'Lock', 'Extra Dim', 'Mute Ring'];
+  bool _lowBatteryAlertEnabled = false;
+  bool _overheatAlertEnabled = false;
+  List<String> _pinnedActions = List<String>.from(SmartModeController.defaultPinnedBenchTools);
   bool _isLoading = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    widget.refreshSignal?.addListener(_onExternalRefresh);
     _loadToolsState();
+  }
+
+  void _onExternalRefresh() {
+    if (mounted) _loadToolsState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadToolsState();
+    }
   }
 
   @override
   void dispose() {
+    widget.refreshSignal?.removeListener(_onExternalRefresh);
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     super.dispose();
   }
@@ -60,14 +80,20 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
       NativeBridge.getShakeAction(),
       NativeBridge.getWallpaperConfig(),
       NativeBridge.getChargingAlertConfig(),
-      SmartModeController.getFavoriteActions(),
+      SmartModeController.getPinnedBenchTools(),
+      NativeBridge.isTorchOn(),
+      NativeBridge.getKeepScreenOnState(),
+      NativeBridge.getBatteryAlertsConfig(),
     ]);
 
     if (mounted) {
       final wp = results[6] as Map<String, dynamic>;
       final dim = results[4] as Map<String, dynamic>;
       final charge = results[7] as Map<String, dynamic>;
-      final favs = results[8] as List<String>;
+      final pinned = results[8] as List<String>;
+      final torchOn = results[9] as bool;
+      final keepAwake = results[10] as bool;
+      final batteryAlerts = results[11] as Map<String, bool>;
       setState(() {
         _ringerMode = results[0] as int;
         _battery = results[1] as Map<String, dynamic>;
@@ -75,6 +101,7 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
         _volumes = results[3] as Map<String, dynamic>;
         _extraDimEnabled = (dim['enabled'] as bool?) ?? false;
         _extraDimOpacity = ((dim['opacity'] as num?) ?? 0.35).toDouble();
+        _extraDimWarmth = ((dim['warmth'] as num?) ?? 0.0).toDouble();
         _shakeAction = results[5] as String;
         _wallpaperEnabled = (wp['enabled'] as bool?) ?? false;
         _wallpaperMode = (wp['mode'] as String?) ?? 'shuffle';
@@ -85,7 +112,11 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
             : (uris is List ? uris.length : 0);
         _chargingAlertEnabled = (charge['enabled'] as bool?) ?? false;
         _chargingTargetLevel = ((charge['targetLevel'] as num?) ?? 90).toInt();
-        if (favs.isNotEmpty) _pinnedActions = favs;
+        _lowBatteryAlertEnabled = batteryAlerts['lowBatteryEnabled'] ?? false;
+        _overheatAlertEnabled = batteryAlerts['overheatEnabled'] ?? false;
+        if (pinned.isNotEmpty) _pinnedActions = pinned;
+        _torchOn = torchOn;
+        _keepAwake = keepAwake;
         _isLoading = false;
       });
     }
@@ -105,7 +136,7 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
       next.add(label);
     }
     setState(() => _pinnedActions = next);
-    await SmartModeController.saveFavoriteActions(next);
+    await SmartModeController.savePinnedBenchTools(next);
   }
 
   @override
@@ -270,9 +301,13 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
         active: _extraDimEnabled,
         badge: _extraDimEnabled ? '${(_extraDimOpacity * 100).round()}%' : 'OFF',
         accent: c.plum,
-        onTap: () async {
+          onTap: () async {
           final next = !_extraDimEnabled;
-          await NativeBridge.setExtraDim(enable: next, opacity: _extraDimOpacity);
+          await NativeBridge.setExtraDim(
+            enable: next,
+            opacity: _extraDimOpacity,
+            warmth: _extraDimWarmth,
+          );
           await SmartModeController.recordToolUsage('Extra Dim');
           if (mounted) setState(() => _extraDimEnabled = next);
         },
@@ -302,6 +337,12 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
         },
       ),
     ];
+
+    items.sort((a, b) {
+      final pa = _pinnedActions.contains(a.pinKey) ? 0 : 1;
+      final pb = _pinnedActions.contains(b.pinKey) ? 0 : 1;
+      return pa.compareTo(pb);
+    });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -505,6 +546,46 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
               }).toList(),
             ),
           ],
+          Divider(height: 16, color: c.rule),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Low Battery Alert (≤15%)',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+            ),
+            subtitle: Text(
+              'Notifies when unplugged battery drops to 15%',
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+            ),
+            value: _lowBatteryAlertEnabled,
+            onChanged: (v) async {
+              setState(() => _lowBatteryAlertEnabled = v);
+              await NativeBridge.saveBatteryAlertsConfig(
+                lowBatteryEnabled: _lowBatteryAlertEnabled,
+                overheatEnabled: _overheatAlertEnabled,
+              );
+            },
+          ),
+          Divider(height: 1, color: c.rule),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Overheat Protection Alert (≥42°C)',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+            ),
+            subtitle: Text(
+              'Warns if battery cell temperature exceeds 42°C',
+              style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+            ),
+            value: _overheatAlertEnabled,
+            onChanged: (v) async {
+              setState(() => _overheatAlertEnabled = v);
+              await NativeBridge.saveBatteryAlertsConfig(
+                lowBatteryEnabled: _lowBatteryAlertEnabled,
+                overheatEnabled: _overheatAlertEnabled,
+              );
+            },
+          ),
         ],
       ),
     );
@@ -759,7 +840,11 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
             value: _extraDimEnabled,
             onChanged: (v) async {
               setState(() => _extraDimEnabled = v);
-              await NativeBridge.setExtraDim(enable: v, opacity: _extraDimOpacity);
+              await NativeBridge.setExtraDim(
+                enable: v,
+                opacity: _extraDimOpacity,
+                warmth: _extraDimWarmth,
+              );
               await SmartModeController.recordToolUsage('Extra Dim');
             },
           ),
@@ -776,15 +861,46 @@ class _PowerToolsScreenState extends State<PowerToolsScreen> {
                   activeColor: c.plum,
                   onChanged: (v) => setState(() => _extraDimOpacity = v),
                   onChangeEnd: (v) {
-                    if (_extraDimEnabled) {
-                      NativeBridge.setExtraDim(enable: true, opacity: v);
-                    }
+                    NativeBridge.setExtraDim(
+                      enable: _extraDimEnabled,
+                      opacity: v,
+                      warmth: _extraDimWarmth,
+                    );
                   },
                 ),
               ),
               Text(
                 '${(_extraDimOpacity * 100).round()}%',
                 style: AppTheme.monoReadout(context, size: 12, weight: FontWeight.w700, color: c.plum),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Text('Warm Tint', style: TextStyle(fontSize: 12, color: c.textSecondary)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Slider(
+                  value: _extraDimWarmth.clamp(0.0, 1.0),
+                  min: 0.0,
+                  max: 1.0,
+                  divisions: 10,
+                  activeColor: c.ochre,
+                  onChanged: (v) => setState(() => _extraDimWarmth = v),
+                  onChangeEnd: (v) {
+                    NativeBridge.setExtraDim(
+                      enable: _extraDimEnabled,
+                      opacity: _extraDimOpacity,
+                      warmth: v,
+                    );
+                  },
+                ),
+              ),
+              Text(
+                _extraDimWarmth < 0.1
+                    ? 'Neutral'
+                    : '${(_extraDimWarmth * 100).round()}%',
+                style: AppTheme.monoReadout(context, size: 11.5, weight: FontWeight.w700, color: c.ochre),
               ),
             ],
           ),

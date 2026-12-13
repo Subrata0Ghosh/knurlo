@@ -55,6 +55,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _batteryLevel = 100;
   bool _isBatteryCharging = false;
   int _contextProfilesCount = 0;
+  bool _pillSnoozed = false;
+  bool _strictLockActive = false;
+  int _strictRemainingSeconds = 0;
+  bool _focusRunning = false;
+  int _focusRemainingSeconds = 0;
+  bool _focusIsBreak = false;
+  String _focusTag = 'Deep Work';
+  final ValueNotifier<int> _tabRefreshSignal = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -71,12 +79,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _selectedTabIndex = idx;
       _visitedTabs.add(idx);
     });
+    _tabRefreshSignal.value++;
     if (idx == 0) _refreshDashboard();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _tabRefreshSignal.dispose();
     super.dispose();
   }
 
@@ -113,6 +123,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final wallCfg = await NativeBridge.getWallpaperConfig();
       final bat = await NativeBridge.getBatteryInfo();
       final profilesCfg = await NativeBridge.getAppProfilesConfig();
+      final torchOn = await NativeBridge.isTorchOn();
+      final keepAwake = await NativeBridge.getKeepScreenOnState();
+      final strictCfg = await NativeBridge.getStrictLockConfig();
+      final focusState = await NativeBridge.getFocusTimerState();
 
       final focusMins = (focusData['minutesToday'] as int?) ?? 0;
       final focusSess = (focusData['sessionsToday'] as int?) ?? 0;
@@ -151,6 +165,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _batteryLevel = (bat['level'] as int?) ?? 100;
           _isBatteryCharging = (bat['isCharging'] as bool?) ?? false;
           _contextProfilesCount = ((profilesCfg['profiles'] as List?) ?? []).length;
+          _isTorchOn = torchOn;
+          _isAwake = keepAwake;
+          _pillSnoozed = perms['pillSnoozed'] ?? false;
+          _strictLockActive = (strictCfg['isActive'] as bool?) ?? false;
+          _strictRemainingSeconds = (strictCfg['remainingSeconds'] as int?) ?? 0;
+          _focusRunning = (focusState['isRunning'] as bool?) ?? false;
+          _focusRemainingSeconds = (focusState['remainingSeconds'] as int?) ?? 0;
+          _focusIsBreak = (focusState['isBreak'] as bool?) ?? false;
+          _focusTag = (focusState['tag'] as String?) ?? 'Deep Work';
         });
       }
     } catch (_) {}
@@ -487,13 +510,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final tabPages = [
       _buildHomeTab(c),
       _visitedTabs.contains(1)
-          ? ControlScreen(themeController: _themeController, onStateChanged: _refreshDashboard)
+          ? ControlScreen(
+              themeController: _themeController,
+              onStateChanged: _refreshDashboard,
+              refreshSignal: _tabRefreshSignal,
+            )
           : const SizedBox.shrink(),
       _visitedTabs.contains(2)
-          ? FocusTimerScreen(themeController: _themeController)
+          ? FocusTimerScreen(
+              themeController: _themeController,
+              refreshSignal: _tabRefreshSignal,
+            )
           : const SizedBox.shrink(),
       _visitedTabs.contains(3)
-          ? PowerToolsScreen(themeController: _themeController)
+          ? PowerToolsScreen(
+              themeController: _themeController,
+              refreshSignal: _tabRefreshSignal,
+            )
           : const SizedBox.shrink(),
     ];
 
@@ -524,6 +557,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             _selectedTabIndex = idx;
             _visitedTabs.add(idx);
           });
+          _tabRefreshSignal.value++;
           if (idx == 0) _refreshDashboard();
         },
         items: [
@@ -897,6 +931,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               paymentPaused: paymentPaused,
               grantedCount: grantedCount,
             ),
+            if (_pillSnoozed || _focusRunning || _strictLockActive) ...[
+              const SizedBox(height: 12),
+              _buildLiveActivityRibbon(c),
+            ],
             const SizedBox(height: 18),
 
             // 01 / Smart Modes Horizontal Selector Ribbon
@@ -1011,6 +1049,94 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildLiveActivityRibbon(KnurloColors c) {
+    final focusMins = (_focusRemainingSeconds / 60).ceil();
+    final strictMins = (_strictRemainingSeconds / 60).ceil();
+
+    return Column(
+      children: [
+        if (_pillSnoozed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: StudioSheet(
+              leftAccent: c.ochre,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.visibility_off_outlined, size: 17, color: c.ochre),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Floating pill snoozed (30m)',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary),
+                    ),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () async {
+                      await NativeBridge.restoreSnoozedPill();
+                      await _refreshDashboard();
+                    },
+                    child: Text('Restore', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: c.signal)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_focusRunning)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: StudioSheet(
+              leftAccent: _focusIsBreak ? c.cobalt : c.sage,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              onTap: () => _switchToTab(2),
+              child: Row(
+                children: [
+                  Icon(Icons.timer_rounded, size: 17, color: _focusIsBreak ? c.cobalt : c.sage),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _focusIsBreak
+                          ? 'Break in progress • ~${focusMins}m left'
+                          : 'Focus active ($_focusTag) • ~${focusMins}m left',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
+                ],
+              ),
+            ),
+          ),
+        if (_strictLockActive)
+          StudioSheet(
+            leftAccent: c.crimson,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const BlockerScreen()),
+            ).then((_) => _refreshDashboard()),
+            child: Row(
+              children: [
+                Icon(Icons.lock_clock_rounded, size: 17, color: c.crimson),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Strict Focus Lock • ~${strictMins}m until auto-unlock',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c.textPrimary),
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: c.textMuted),
+              ],
+            ),
+          ),
+      ],
     );
   }
 
@@ -1259,6 +1385,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _refreshDashboard();
         }
       ),
+      'dim': (
+        Icons.brightness_4_outlined,
+        'Extra Dim',
+        c.plum,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Extra Dim');
+          final cur = await NativeBridge.getExtraDimSettings();
+          final next = !((cur['enabled'] as bool?) ?? false);
+          await NativeBridge.setExtraDim(
+            enable: next,
+            opacity: ((cur['opacity'] as num?) ?? 0.35).toDouble(),
+          );
+          _refreshDashboard();
+        }
+      ),
+      'pay_safe': (
+        Icons.verified_user_outlined,
+        'Pay Safe 5m',
+        c.cobalt,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Pay Safe (5m)');
+          await NativeBridge.pauseForPayment(minutes: 5);
+          _refreshDashboard();
+        }
+      ),
+      'notif': (
+        Icons.notifications_none_rounded,
+        'Shade',
+        c.ochre,
+        false,
+        () async {
+          await SmartModeController.recordToolUsage('Notification Shade');
+          await NativeBridge.openNotifications();
+        }
+      ),
     };
 
     final visible = _favoriteActions.where((id) => definitions.containsKey(id)).toList();
@@ -1456,6 +1619,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       'volume': 'Volume Panel',
       'power': 'Power Menu',
       'awake': 'Keep Screen Awake',
+      'dim': 'Extra Dim Filter',
+      'pay_safe': 'Pay Safe (5m)',
+      'notif': 'Notification Shade',
     };
     final orderedAll = <String>[
       ..._favoriteActions.where((id) => SmartModeController.allQuickActionIds.contains(id)),

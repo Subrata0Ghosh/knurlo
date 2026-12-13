@@ -14,7 +14,7 @@ class DiagnosticsScreen extends StatefulWidget {
   State<DiagnosticsScreen> createState() => _DiagnosticsScreenState();
 }
 
-class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
+class _DiagnosticsScreenState extends State<DiagnosticsScreen> with WidgetsBindingObserver {
   bool _loading = true;
   bool _runningProbe = false;
   List<Map<String, dynamic>> _components = [];
@@ -38,7 +38,21 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadSnapshot();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadSnapshot();
+    }
   }
 
   Future<void> _loadSnapshot() async {
@@ -460,6 +474,17 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                   onPressed: _runningProbe ? null : () => _runProbe(id, title),
                   icon: const Icon(Icons.play_arrow_rounded, size: 16),
                   label: const Text('Test Now'),
+                ),
+              ],
+              if (id == 'floating_assistant' && guidance.toLowerCase().contains('snoozed')) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await NativeBridge.restoreSnoozedPill();
+                    await _loadSnapshot();
+                  },
+                  icon: const Icon(Icons.restore_rounded, size: 16),
+                  label: const Text('Restore Pill'),
                 ),
               ],
             ],

@@ -334,11 +334,12 @@ object ReliabilityEngine {
             else -> "unknown"
         }
 
-        // 4. App Blocker + Shorts + Website Blocker
+        // 4. App Blocker + Shorts + Website Blocker + Daily App Limits
         val appBlockerOn = prefs.getBoolean(AppShieldConfig.KEY_BLOCKER_ENABLED, false)
         val webBlockerOn = prefs.getBoolean(AppShieldConfig.KEY_WEB_BLOCKER_ENABLED, false)
         val shortsMode = AppShieldConfig.getShortsMode(context)
-        val anyBlockerOn = appBlockerOn || webBlockerOn || shortsMode != "off"
+        val dailyLimitsCount = AppShieldConfig.getAppDailyLimits(context).size
+        val anyBlockerOn = appBlockerOn || webBlockerOn || shortsMode != "off" || dailyLimitsCount > 0
         val blockerStatus = when {
             !anyBlockerOn -> "disabled"
             !a11yGranted -> "permission_required"

@@ -89,6 +89,60 @@ class NativeBridge {
     }
   }
 
+  static Future<bool> goHome() async {
+    try {
+      final bool? success = await _channel.invokeMethod('goHome');
+      return success ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> performBack() async {
+    try {
+      final bool? success = await _channel.invokeMethod('performBack');
+      return success ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openRecents() async {
+    try {
+      final bool? success = await _channel.invokeMethod('openRecents');
+      return success ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openNotifications() async {
+    try {
+      final bool? success = await _channel.invokeMethod('openNotifications');
+      return success ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openQuickSettings() async {
+    try {
+      final bool? success = await _channel.invokeMethod('openQuickSettings');
+      return success ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> restoreSnoozedPill() async {
+    try {
+      final bool? ok = await _channel.invokeMethod('restoreSnoozedPill');
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> volumeUp() async {
     try {
       await _channel.invokeMethod('volumeUp');
@@ -786,9 +840,17 @@ class NativeBridge {
     }
   }
 
-  static Future<bool> setExtraDim({required bool enable, double opacity = 0.35}) async {
+  static Future<bool> setExtraDim({
+    required bool enable,
+    double opacity = 0.35,
+    double? warmth,
+  }) async {
     try {
-      await _channel.invokeMethod('setExtraDim', {'enable': enable, 'opacity': opacity});
+      await _channel.invokeMethod('setExtraDim', {
+        'enable': enable,
+        'opacity': opacity,
+        'warmth': ?warmth,
+      });
       return true;
     } catch (_) {
       return false;
@@ -798,11 +860,68 @@ class NativeBridge {
   static Future<Map<String, dynamic>> getExtraDimSettings() async {
     try {
       final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getExtraDimSettings');
-      if (res == null) return {'enabled': false, 'opacity': 0.35};
+      if (res == null) return {'enabled': false, 'opacity': 0.35, 'warmth': 0.0};
       return Map<String, dynamic>.from(res);
     } catch (_) {
-      return {'enabled': false, 'opacity': 0.35};
+      return {'enabled': false, 'opacity': 0.35, 'warmth': 0.0};
     }
+  }
+
+  // --- Per-App Daily Time Limits ---
+  static Future<Map<String, int>> getAppDailyLimits() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getAppDailyLimits');
+      if (res == null) return {};
+      return res.map((k, v) => MapEntry(k.toString(), (v as num).toInt()));
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, int>> saveAppDailyLimits(Map<String, int> limits) async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('saveAppDailyLimits', {
+        'limits': limits,
+      });
+      if (res == null) return limits;
+      return res.map((k, v) => MapEntry(k.toString(), (v as num).toInt()));
+    } catch (_) {
+      return limits;
+    }
+  }
+
+  static Future<int> getTodayPackageUsageMinutes(String packageName) async {
+    try {
+      final int? mins = await _channel.invokeMethod('getTodayPackageUsageMinutes', {
+        'packageName': packageName,
+      });
+      return mins ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  // --- Battery Safety Alerts (Low / Overheat) ---
+  static Future<Map<String, bool>> getBatteryAlertsConfig() async {
+    try {
+      final Map<dynamic, dynamic>? res = await _channel.invokeMethod('getBatteryAlertsConfig');
+      if (res == null) return {'lowBatteryEnabled': false, 'overheatEnabled': false};
+      return res.map((k, v) => MapEntry(k.toString(), v == true));
+    } catch (_) {
+      return {'lowBatteryEnabled': false, 'overheatEnabled': false};
+    }
+  }
+
+  static Future<void> saveBatteryAlertsConfig({
+    required bool lowBatteryEnabled,
+    required bool overheatEnabled,
+  }) async {
+    try {
+      await _channel.invokeMethod('saveBatteryAlertsConfig', {
+        'lowBatteryEnabled': lowBatteryEnabled,
+        'overheatEnabled': overheatEnabled,
+      });
+    } catch (_) {}
   }
 
   static Future<bool> setShakeAction(String action) async {

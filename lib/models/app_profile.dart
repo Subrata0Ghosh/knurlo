@@ -101,6 +101,41 @@ const List<ConsoleActionMeta> kConsoleActionsCatalog = [
     icon: Icons.visibility_off_outlined,
     description: 'Snoozes floating pill for 30 minutes',
   ),
+  ConsoleActionMeta(
+    id: 'nav_back',
+    label: 'Back Key',
+    shortLabel: 'Back',
+    icon: Icons.arrow_back_rounded,
+    description: 'Performs Android system Back navigation via Accessibility',
+  ),
+  ConsoleActionMeta(
+    id: 'nav_home',
+    label: 'Home Key',
+    shortLabel: 'Home',
+    icon: Icons.home_outlined,
+    description: 'Returns to home screen without pressing hardware buttons',
+  ),
+  ConsoleActionMeta(
+    id: 'nav_recents',
+    label: 'Recent Apps',
+    shortLabel: 'Recents',
+    icon: Icons.view_carousel_outlined,
+    description: 'Opens Android app switcher / overview',
+  ),
+  ConsoleActionMeta(
+    id: 'notif_shade',
+    label: 'Notification Shade',
+    shortLabel: 'Shade',
+    icon: Icons.notifications_none_rounded,
+    description: 'Pulls down the notification shade with one tap',
+  ),
+  ConsoleActionMeta(
+    id: 'quick_settings',
+    label: 'Quick Settings',
+    shortLabel: 'Quick Set',
+    icon: Icons.tune_rounded,
+    description: 'Opens Android Quick Settings tiles panel',
+  ),
 ];
 
 ConsoleActionMeta actionMetaById(String id) {

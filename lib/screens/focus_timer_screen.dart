@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../config/app_branding.dart';
@@ -13,8 +14,9 @@ import 'settings_screen.dart';
 
 class FocusTimerScreen extends StatefulWidget {
   final ThemeController? themeController;
+  final ValueListenable<int>? refreshSignal;
 
-  const FocusTimerScreen({super.key, this.themeController});
+  const FocusTimerScreen({super.key, this.themeController, this.refreshSignal});
 
   @override
   State<FocusTimerScreen> createState() => _FocusTimerScreenState();
@@ -45,6 +47,13 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   int _shortBreakMinutes = 5;
   int _longBreakMinutes = 15;
   bool _isBreakSession = false;
+  bool _autoStartBreak = false;
+  bool _focusActivatedKeepAwake = false;
+  int _currentStreak = 0;
+  int _bestStreak = 0;
+  int _totalLifetimeMinutes = 0;
+  List<Map<String, dynamic>> _focusLast7Days = [];
+  Map<String, int> _tagTotals = {};
   List<Map<String, dynamic>> _sessionHistory = [];
 
   // Wellbeing state
@@ -53,9 +62,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   int _unlockCount = 0;
   List<Map<String, dynamic>> _topApps = [];
   List<Map<String, dynamic>> _weeklyStats = [];
+  Map<String, int> _appDailyLimits = {};
   int _totalScreenTimeMinutes = 0;
 
-  final List<String> _tags = ['Deep Work', 'Study', 'Reading', 'Coding', 'Creative'];
+  List<String> _tags = List<String>.from(FocusStatsService.defaultTags);
   final List<Map<String, dynamic>> _presets = [
     {'label': 'Pomodoro', 'minutes': 25},
     {'label': 'Deep', 'minutes': 50},
@@ -69,25 +79,36 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.refreshSignal?.addListener(_onExternalRefresh);
     _pulseController = AnimationController(vsync: this, duration: const Duration(seconds: 4))
       ..repeat(reverse: true);
     _loadFocusStats();
     _loadUsageStats();
   }
 
+  void _onExternalRefresh() {
+    if (!mounted) return;
+    _loadFocusStats();
+    if (_subTab == 2) _loadUsageStats();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _syncTimerFromNative();
+      _loadFocusStats();
+      if (_subTab == 2) _loadUsageStats();
     }
   }
 
   @override
   void dispose() {
+    widget.refreshSignal?.removeListener(_onExternalRefresh);
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _pulseController.dispose();
-    NativeBridge.setKeepScreenOn(false);
+    if (_focusActivatedKeepAwake) {
+      NativeBridge.setKeepScreenOn(false);
+    }
     super.dispose();
   }
 
@@ -108,7 +129,19 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
         _longBreakMinutes = (data['longBreakMinutes'] as int?) ?? 15;
         _dndDuringFocus = (data['dndDuringFocus'] as bool?) ?? false;
         _keepScreenAwake = (data['keepScreenAwake'] as bool?) ?? true;
+        _autoStartBreak = (data['autoStartBreak'] as bool?) ?? false;
         _currentTag = (data['currentTag'] as String?) ?? 'Deep Work';
+        _tags = List<String>.from((data['tags'] as List?) ?? FocusStatsService.defaultTags);
+        _currentStreak = (data['currentStreak'] as int?) ?? 0;
+        _bestStreak = (data['bestStreak'] as int?) ?? 0;
+        _totalLifetimeMinutes = (data['totalMinutes'] as int?) ?? 0;
+        _focusLast7Days = List<Map<String, dynamic>>.from(
+          (data['last7Days'] as List?) ?? const [],
+        );
+        final rawTagTotals = data['tagTotals'];
+        _tagTotals = rawTagTotals is Map
+            ? rawTagTotals.map((k, v) => MapEntry(k.toString(), (v as num).toInt()))
+            : {};
         _notificationsAllowed = perms['notification'] ?? true;
         _strictLockActive = strictActive;
         if (strictActive) {
@@ -186,7 +219,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
         _currentTag = tag;
         _isRunning = true;
       });
-      if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
+      if (_keepScreenAwake) {
+        _focusActivatedKeepAwake = true;
+        NativeBridge.setKeepScreenOn(true);
+      }
       _startUiTick();
     } else if (!_isRunning && !_hasSyncedOnce && pausedRem > 0) {
       setState(() {
@@ -206,7 +242,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
         _secondsRemaining = pausedRem > 0 ? pausedRem : _totalSeconds;
         _isBreakSession = isBreak;
       });
-      NativeBridge.setKeepScreenOn(false);
+      if (_focusActivatedKeepAwake) {
+        _focusActivatedKeepAwake = false;
+        NativeBridge.setKeepScreenOn(false);
+      }
     }
     _hasSyncedOnce = true;
   }
@@ -255,6 +294,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
         completedAtMs: completedAtMs,
       );
       final updated = await FocusStatsService.loadTodayStatsAndPrefs();
+      final strictCfg = await NativeBridge.getStrictLockConfig();
       if (!mounted) return;
       setState(() {
         _isRunning = false;
@@ -264,14 +304,30 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
         _sessionHistory = List<Map<String, dynamic>>.from(
           (updated['history'] as List?) ?? _sessionHistory,
         );
+        _currentStreak = (updated['currentStreak'] as int?) ?? _currentStreak;
+        _bestStreak = (updated['bestStreak'] as int?) ?? _bestStreak;
+        _totalLifetimeMinutes = (updated['totalMinutes'] as int?) ?? _totalLifetimeMinutes;
+        _focusLast7Days = List<Map<String, dynamic>>.from(
+          (updated['last7Days'] as List?) ?? _focusLast7Days,
+        );
+        final rawTagTotals = updated['tagTotals'];
+        _tagTotals = rawTagTotals is Map
+            ? rawTagTotals.map((k, v) => MapEntry(k.toString(), (v as num).toInt()))
+            : _tagTotals;
+        _strictLockActive = (strictCfg['isActive'] as bool?) ?? false;
         _secondsRemaining = _totalSeconds;
       });
-      NativeBridge.setKeepScreenOn(false);
-      if (!completedInBackground && _dndDuringFocus && !wasBreak) {
-        await NativeBridge.setRingerMode(_previousRingerMode);
+      if (_focusActivatedKeepAwake) {
+        _focusActivatedKeepAwake = false;
+        NativeBridge.setKeepScreenOn(false);
       }
       HapticFeedback.mediumImpact();
-      _showCompletionDialog(mins: mins, wasBreak: wasBreak, tag: tag);
+      if (!completedInBackground && _autoStartBreak && !wasBreak) {
+        _resetTimer(_shortBreakMinutes, true);
+        await _startTimer();
+      } else {
+        _showCompletionDialog(mins: mins, wasBreak: wasBreak, tag: tag);
+      }
     } finally {
       _completingSession = false;
     }
@@ -335,6 +391,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     if (mounted) setState(() => _loadingUsage = true);
     final perms = await NativeBridge.checkPermissions();
     final hasUsage = perms['usageStats'] ?? false;
+    final limits = await NativeBridge.getAppDailyLimits();
 
     if (hasUsage) {
       final stats = await NativeBridge.getTodayUsageStats();
@@ -347,6 +404,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
           _topApps = stats;
           _weeklyStats = weekly;
           _unlockCount = unlocks;
+          _appDailyLimits = limits;
           _totalScreenTimeMinutes = total;
           _loadingUsage = false;
         });
@@ -354,6 +412,7 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     } else if (mounted) {
       setState(() {
         _hasUsagePermission = false;
+        _appDailyLimits = limits;
         _loadingUsage = false;
       });
     }
@@ -393,7 +452,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       _secondsRemaining = remaining;
       _isRunning = true;
     });
-    if (_keepScreenAwake) NativeBridge.setKeepScreenOn(true);
+    if (_keepScreenAwake) {
+      _focusActivatedKeepAwake = true;
+      NativeBridge.setKeepScreenOn(true);
+    }
     await ActionHistoryService.recordEvent(
       actionName: _isBreakSession ? 'Break Timer Started' : 'Focus Session Started',
       category: HistoryCategory.focus,
@@ -416,9 +478,9 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       _secondsRemaining = rem;
     });
     await NativeBridge.pauseFocusTimer(rem);
-    NativeBridge.setKeepScreenOn(false);
-    if (_dndDuringFocus && !_isBreakSession) {
-      await NativeBridge.setRingerMode(_previousRingerMode);
+    if (_focusActivatedKeepAwake) {
+      _focusActivatedKeepAwake = false;
+      NativeBridge.setKeepScreenOn(false);
     }
   }
 
@@ -437,7 +499,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
       isBreak: isBreak,
       tag: _currentTag,
     );
-    NativeBridge.setKeepScreenOn(false);
+    if (_focusActivatedKeepAwake) {
+      _focusActivatedKeepAwake = false;
+      NativeBridge.setKeepScreenOn(false);
+    }
   }
 
   String _formatTime(int totalSecs) {
@@ -623,7 +688,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                 final next = !_keepScreenAwake;
                 setState(() => _keepScreenAwake = next);
                 await FocusStatsService.saveFocusPrefs(keepScreenAwake: next);
-                if (_isRunning) NativeBridge.setKeepScreenOn(next);
+                if (_isRunning) {
+                  _focusActivatedKeepAwake = next;
+                  NativeBridge.setKeepScreenOn(next);
+                }
               },
               borderRadius: BorderRadius.circular(10),
               child: Container(
@@ -1066,12 +1134,38 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                   setState(() => _strictLockDuringFocus = v);
                 },
               ),
+              Divider(height: 1, color: c.rule),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: c.cobalt.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: c.cobalt.withValues(alpha: 0.32)),
+                  ),
+                  child: Icon(Icons.coffee_outlined, color: c.cobalt, size: 19),
+                ),
+                title: Text(
+                  'Auto-Start Short Break',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink),
+                ),
+                subtitle: Text(
+                  'Automatically rolls into your ${_shortBreakMinutes}m break after focus ends',
+                  style: TextStyle(fontSize: 11.5, color: c.textSecondary),
+                ),
+                value: _autoStartBreak,
+                onChanged: (v) async {
+                  setState(() => _autoStartBreak = v);
+                  await FocusStatsService.saveFocusPrefs(autoStartBreak: v);
+                },
+              ),
             ],
           ),
         ),
         const SizedBox(height: 20),
 
-        StudioSectionLabel(index: '02', title: 'Daily Focus Log', accentColor: c.sage),
+        StudioSectionLabel(index: '02', title: 'Daily Focus Log & Streaks', accentColor: c.sage),
         const SizedBox(height: 8),
         InkWell(
           onTap: _showCustomDurationDialog,
@@ -1105,6 +1199,8 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
             ),
           ),
         ),
+        const SizedBox(height: 10),
+        _buildFocusStreakAndChart(c),
         if (_sessionHistory.isNotEmpty) ...[
           const SizedBox(height: 16),
           const SectionHeader(title: 'Recent Focus Sessions'),
@@ -1454,7 +1550,10 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                     children: _topApps.asMap().entries.map((entry) {
                       final i = entry.key;
                       final app = entry.value;
+                      final pkg = (app['packageName'] as String?) ?? '';
+                      final appName = (app['appName'] as String?) ?? 'App';
                       final mins = (app['minutes'] as int?) ?? 0;
+                      final limitMins = _appDailyLimits[pkg];
                       final maxMins = ((_topApps.first['minutes'] as int?) ?? 1).clamp(1, 99999);
                       final pct = (mins / maxMins).clamp(0.05, 1.0);
                       return Padding(
@@ -1472,14 +1571,28 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                                   ),
                                 ),
                                 Expanded(
-                                  child: Text(
-                                    (app['appName'] as String?) ?? 'App',
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: c.ink,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        appName,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.ink,
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (limitMins != null)
+                                        Text(
+                                          'Daily limit: ${limitMins}m',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: mins >= limitMins ? c.crimson : c.ochre,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 Text(
@@ -1488,7 +1601,32 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
                                     context,
                                     size: 12,
                                     weight: FontWeight.w700,
-                                    color: c.sage,
+                                    color: limitMins != null && mins >= limitMins ? c.crimson : c.sage,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  onTap: () => _showAppLimitDialog(pkg, appName, limitMins),
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: limitMins != null
+                                          ? c.ochre.withValues(alpha: 0.14)
+                                          : c.well,
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: limitMins != null ? c.ochre : c.rule,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      limitMins != null ? '${limitMins}m' : 'Limit',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: limitMins != null ? c.ochre : c.textSecondary,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1506,36 +1644,328 @@ class _FocusTimerScreenState extends State<FocusTimerScreen>
     );
   }
 
+  Widget _buildFocusStreakAndChart(ModeMintColors c) {
+    final maxFocusMins = _focusLast7Days.fold<int>(
+      30,
+      (mx, d) => ((d['minutes'] as int?) ?? 0) > mx ? (d['minutes'] as int) : mx,
+    );
+    final totalHoursText = _totalLifetimeMinutes >= 60
+        ? '${(_totalLifetimeMinutes / 60).toStringAsFixed(1)}h'
+        : '${_totalLifetimeMinutes}m';
+
+    return StudioSheet(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _streakMetricTile(
+                  c,
+                  label: 'STREAK',
+                  value: '${_currentStreak}d',
+                  color: _currentStreak > 0 ? c.sage : c.textMuted,
+                ),
+              ),
+              Container(width: 1, height: 34, color: c.rule),
+              Expanded(
+                child: _streakMetricTile(
+                  c,
+                  label: 'BEST',
+                  value: '${_bestStreak}d',
+                  color: c.cobalt,
+                ),
+              ),
+              Container(width: 1, height: 34, color: c.rule),
+              Expanded(
+                child: _streakMetricTile(
+                  c,
+                  label: 'ALL TIME',
+                  value: totalHoursText,
+                  color: c.signal,
+                ),
+              ),
+            ],
+          ),
+          if (_focusLast7Days.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Divider(height: 1, color: c.rule),
+            const SizedBox(height: 12),
+            Text('7-DAY FOCUS CADENCE', style: AppTheme.studioLabel(context, size: 10, color: c.textMuted)),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 76,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: _focusLast7Days.map((day) {
+                  final mins = (day['minutes'] as int?) ?? 0;
+                  final isToday = day['isToday'] == true;
+                  final ratio = mins == 0 ? 0.08 : (mins / maxFocusMins).clamp(0.14, 1.0);
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text(
+                        mins > 0 ? '${mins}m' : '·',
+                        style: AppTheme.monoReadout(
+                          context,
+                          size: 9.5,
+                          color: isToday ? c.sage : c.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 20,
+                        height: 36 * ratio,
+                        decoration: BoxDecoration(
+                          color: mins > 0
+                              ? (isToday ? c.sage : c.sage.withValues(alpha: 0.45))
+                              : c.well,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
+                          border: Border.all(color: isToday ? c.sage : c.rule),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        (day['dayShort'] as String?) ?? '',
+                        style: AppTheme.studioLabel(
+                          context,
+                          size: 9.5,
+                          color: isToday ? c.sage : c.textSecondary,
+                        ),
+                      ),
+                    ],
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+          if (_tagTotals.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: (_tagTotals.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))
+                  .take(4)
+                  .map((e) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: c.well,
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: c.rule),
+                        ),
+                        child: Text(
+                          '${e.key}: ${e.value}m',
+                          style: AppTheme.monoReadout(context, size: 10.5, color: c.textSecondary),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _streakMetricTile(
+    ModeMintColors c, {
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Column(
+      children: [
+        Text(label, style: AppTheme.studioLabel(context, size: 9.5, color: c.textMuted)),
+        const SizedBox(height: 2),
+        Text(value, style: AppTheme.monoReadout(context, size: 17, weight: FontWeight.w700, color: color)),
+      ],
+    );
+  }
+
+  Future<void> _showAppLimitDialog(String pkg, String appName, int? currentLimit) async {
+    if (pkg.isEmpty) return;
+    final c = AppTheme.of(context);
+    int selected = currentLimit ?? 30;
+    const presets = [15, 30, 45, 60, 90, 120];
+    final strictCfg = await NativeBridge.getStrictLockConfig();
+    final strictActive = (strictCfg['isActive'] as bool?) ?? false;
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Daily Budget • $appName', style: AppTheme.editorialDisplay(ctx, size: 19)),
+              const SizedBox(height: 4),
+              Text(
+                'Blocks opening $appName once today\'s foreground usage hits $selected min.',
+                style: TextStyle(fontSize: 12, color: c.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: presets.map((m) {
+                  final active = selected == m;
+                  return ChoiceChip(
+                    label: Text('${m}m'),
+                    selected: active,
+                    onSelected: (_) => setModal(() => selected = m),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  if (currentLimit != null) ...[
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: strictActive
+                            ? () {
+                                Navigator.pop(ctx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Strict Lock prevents removing app limits until expiry.')),
+                                );
+                              }
+                            : () async {
+                                final next = Map<String, int>.from(_appDailyLimits)..remove(pkg);
+                                final saved = await NativeBridge.saveAppDailyLimits(next);
+                                if (mounted) setState(() => _appDailyLimits = saved);
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              },
+                        child: const Text('Remove'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: c.ochre, foregroundColor: Colors.white),
+                      onPressed: () async {
+                        final next = Map<String, int>.from(_appDailyLimits)..[pkg] = selected;
+                        final saved = await NativeBridge.saveAppDailyLimits(next);
+                        await ActionHistoryService.recordEvent(
+                          actionName: 'Daily App Limit Saved',
+                          category: HistoryCategory.blocker,
+                          triggerSource: TriggerSource.manual,
+                          relatedRule: appName,
+                          details: 'Cap set to ${selected}m/day',
+                        );
+                        if (mounted) setState(() => _appDailyLimits = saved);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: Text('Set ${selected}m / Day'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showTagPicker() {
     final c = AppTheme.of(context);
+    final newTagController = TextEditingController();
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: c.surface,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         side: BorderSide(color: c.rule),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('SESSION TAG', style: AppTheme.studioLabel(context, size: 10.5, color: c.sage)),
-            const SizedBox(height: 8),
-            ..._tags.map((tag) => ListTile(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => Padding(
+          padding: EdgeInsets.fromLTRB(18, 16, 18, MediaQuery.of(ctx).viewInsets.bottom + 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('SESSION TAG', style: AppTheme.studioLabel(context, size: 10.5, color: c.sage)),
+              const SizedBox(height: 8),
+              ..._tags.map((tag) {
+                final isDefault = FocusStatsService.defaultTags.contains(tag);
+                return ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                   title: Text(tag, style: TextStyle(color: c.ink, fontWeight: FontWeight.w600)),
-                  trailing: _currentTag == tag
-                      ? Icon(Icons.check_rounded, color: c.sage)
-                      : Icon(Icons.chevron_right_rounded, color: c.textMuted, size: 18),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!isDefault)
+                        IconButton(
+                          icon: Icon(Icons.close_rounded, size: 18, color: c.textMuted),
+                          onPressed: () async {
+                            final updated = await FocusStatsService.removeCustomTag(tag);
+                            if (mounted) {
+                              setState(() {
+                                _tags = updated;
+                                if (_currentTag == tag) _currentTag = FocusStatsService.defaultTags.first;
+                              });
+                            }
+                            setModal(() {});
+                          },
+                        ),
+                      _currentTag == tag
+                          ? Icon(Icons.check_rounded, color: c.sage)
+                          : Icon(Icons.chevron_right_rounded, color: c.textMuted, size: 18),
+                    ],
+                  ),
                   onTap: () async {
                     setState(() => _currentTag = tag);
                     await FocusStatsService.saveFocusPrefs(currentTag: tag);
                     if (ctx.mounted) Navigator.pop(ctx);
                   },
-                )),
-          ],
+                );
+              }),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: newTagController,
+                      style: TextStyle(color: c.ink, fontSize: 13.5),
+                      decoration: InputDecoration(
+                        hintText: 'Add custom tag (e.g. Exam Prep)...',
+                        isDense: true,
+                        filled: true,
+                        fillColor: c.well,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: c.sage),
+                    onPressed: () async {
+                      final text = newTagController.text.trim();
+                      if (text.isEmpty) return;
+                      final updated = await FocusStatsService.addCustomTag(text);
+                      await FocusStatsService.saveFocusPrefs(currentTag: text);
+                      if (mounted) {
+                        setState(() {
+                          _tags = updated;
+                          _currentTag = text;
+                        });
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Add'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

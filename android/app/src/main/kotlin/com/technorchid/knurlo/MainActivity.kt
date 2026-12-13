@@ -173,6 +173,7 @@ class MainActivity : FlutterActivity() {
                             "batteryOptimization" to batteryIgnored,
                             "dndAccess" to dndGranted,
                             "serviceRunning" to OverlayController.isOverlayActive(this),
+                            "pillSnoozed" to OverlayController.isTemporarilyHiddenNow(),
                             "notificationEnabled" to prefs.getBoolean(FloatingOverlayService.KEY_NOTIFICATION_ENABLED, true),
                             "paymentPaused" to AppShieldConfig.isManualPaymentPauseActive(this),
                             "strictLockActive" to AppShieldConfig.isStrictLockActive(this),
@@ -308,6 +309,36 @@ class MainActivity : FlutterActivity() {
                     result.success(ok)
                 }
 
+                "goHome" -> {
+                    NotificationActionReceiver.triggerHapticFeedback(this)
+                    result.success(ButtonAccessibilityService.instance?.goHome() ?: false)
+                }
+
+                "performBack" -> {
+                    NotificationActionReceiver.triggerHapticFeedback(this)
+                    result.success(ButtonAccessibilityService.instance?.performBack() ?: false)
+                }
+
+                "openRecents" -> {
+                    NotificationActionReceiver.triggerHapticFeedback(this)
+                    result.success(ButtonAccessibilityService.instance?.openRecents() ?: false)
+                }
+
+                "openNotifications" -> {
+                    NotificationActionReceiver.triggerHapticFeedback(this)
+                    result.success(ButtonAccessibilityService.instance?.openNotifications() ?: false)
+                }
+
+                "openQuickSettings" -> {
+                    NotificationActionReceiver.triggerHapticFeedback(this)
+                    result.success(ButtonAccessibilityService.instance?.openQuickSettings() ?: false)
+                }
+
+                "restoreSnoozedPill" -> {
+                    OverlayController.restoreFromSnooze(this)
+                    result.success(true)
+                }
+
                 "volumeUp" -> {
                     NotificationActionReceiver.triggerHapticFeedback(this)
                     audioManager.adjustVolume(
@@ -374,6 +405,7 @@ class MainActivity : FlutterActivity() {
                     val enable = call.argument<Boolean>("enable") ?: false
                     prefs.edit().putBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, enable).apply()
                     if (enable) {
+                        OverlayController.restoreFromSnooze(this)
                         if (ButtonAccessibilityService.isRunning() || Settings.canDrawOverlays(this)) {
                             FloatingOverlayService.syncState(this)
                             OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
@@ -981,6 +1013,50 @@ class MainActivity : FlutterActivity() {
                         .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_PAYSAFE, call.argument<Boolean>("showPaySafe") ?: true)
                         .putBoolean(FloatingOverlayService.KEY_PAD_SHOW_HIDE, call.argument<Boolean>("showHide") ?: true)
                         .apply()
+                    ContextProfileConfig.syncControlPadToDefaultProfile(this)
+                    OverlayController.refreshOverlaysForCurrentState(this, forceRebuild = true)
+                    result.success(true)
+                }
+
+                "getAppDailyLimits" -> {
+                    result.success(AppShieldConfig.getAppDailyLimits(this))
+                }
+
+                "saveAppDailyLimits" -> {
+                    val raw = call.argument<Map<String, Any?>>("limits") ?: emptyMap()
+                    val parsed = mutableMapOf<String, Int>()
+                    for ((k, v) in raw) {
+                        val mins = (v as? Number)?.toInt() ?: 0
+                        if (k.isNotBlank() && mins > 0) {
+                            parsed[k] = mins
+                        }
+                    }
+                    AppShieldConfig.saveAppDailyLimits(this, parsed)
+                    result.success(AppShieldConfig.getAppDailyLimits(this))
+                }
+
+                "getTodayPackageUsageMinutes" -> {
+                    val pkg = call.argument<String>("packageName") ?: ""
+                    result.success(AppShieldConfig.getTodayPackageUsageMinutes(this, pkg))
+                }
+
+                "getBatteryAlertsConfig" -> {
+                    result.success(
+                        mapOf(
+                            "lowBatteryEnabled" to prefs.getBoolean(FloatingOverlayService.KEY_BATTERY_LOW_ALERT_ENABLED, false),
+                            "overheatEnabled" to prefs.getBoolean(FloatingOverlayService.KEY_BATTERY_OVERHEAT_ALERT_ENABLED, false)
+                        )
+                    )
+                }
+
+                "saveBatteryAlertsConfig" -> {
+                    val lowEnabled = call.argument<Boolean>("lowBatteryEnabled") ?: false
+                    val overheatEnabled = call.argument<Boolean>("overheatEnabled") ?: false
+                    prefs.edit()
+                        .putBoolean(FloatingOverlayService.KEY_BATTERY_LOW_ALERT_ENABLED, lowEnabled)
+                        .putBoolean(FloatingOverlayService.KEY_BATTERY_OVERHEAT_ALERT_ENABLED, overheatEnabled)
+                        .apply()
+                    FloatingOverlayService.syncState(this)
                     result.success(true)
                 }
 
@@ -1172,10 +1248,17 @@ class MainActivity : FlutterActivity() {
                 "setExtraDim" -> {
                     val enable = call.argument<Boolean>("enable") ?: false
                     val opacity = (call.argument<Double>("opacity") ?: 0.35).toFloat()
-                    prefs.edit()
+                    val warmthArg = call.argument<Double>("warmth")
+                    val editor = prefs.edit()
                         .putBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, enable)
                         .putFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, opacity)
-                        .apply()
+                    if (warmthArg != null) {
+                        editor.putFloat(
+                            FloatingOverlayService.KEY_EXTRA_DIM_WARMTH,
+                            warmthArg.toFloat().coerceIn(0f, 1f)
+                        )
+                    }
+                    editor.apply()
                     FloatingOverlayService.syncState(this)
                     OverlayController.updateDimOverlay(this)
                     result.success(true)
@@ -1184,7 +1267,8 @@ class MainActivity : FlutterActivity() {
                 "getExtraDimSettings" -> {
                     val enabled = prefs.getBoolean(FloatingOverlayService.KEY_EXTRA_DIM_ENABLED, false)
                     val opacity = prefs.getFloat(FloatingOverlayService.KEY_EXTRA_DIM_OPACITY, 0.35f).toDouble()
-                    result.success(mapOf("enabled" to enabled, "opacity" to opacity))
+                    val warmth = prefs.getFloat(FloatingOverlayService.KEY_EXTRA_DIM_WARMTH, 0.0f).toDouble()
+                    result.success(mapOf("enabled" to enabled, "opacity" to opacity, "warmth" to warmth))
                 }
 
                 "setShakeAction" -> {
@@ -1465,15 +1549,17 @@ class MainActivity : FlutterActivity() {
                 val startMs = calStart.timeInMillis
                 val endMs = if (daysAgo == 0) System.currentTimeMillis() else startMs + 86_400_000L - 1L
 
-                val stats = usageStatsManager.queryUsageStats(
-                    UsageStatsManager.INTERVAL_DAILY,
-                    startMs,
-                    endMs
-                )
-                var totalMs = 0L
-                for (st in stats) {
-                    if (st.lastTimeUsed >= startMs) {
-                        totalMs += st.totalTimeInForeground
+                var totalMs = computeForegroundMsFromEvents(usageStatsManager, startMs, endMs)
+                if (totalMs <= 0L) {
+                    val stats = usageStatsManager.queryUsageStats(
+                        UsageStatsManager.INTERVAL_DAILY,
+                        startMs,
+                        endMs
+                    )
+                    for (st in stats) {
+                        if (st.firstTimeStamp >= startMs - 3_600_000L && st.lastTimeUsed >= startMs) {
+                            totalMs += st.totalTimeInForeground
+                        }
                     }
                 }
                 result.add(
@@ -1488,6 +1574,42 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    private fun computeForegroundMsFromEvents(
+        usm: UsageStatsManager,
+        startMs: Long,
+        endMs: Long
+    ): Long {
+        if (endMs <= startMs) return 0L
+        val events = usm.queryEvents(startMs, endMs)
+        val event = UsageEvents.Event()
+        val openStarts = mutableMapOf<String, Long>()
+        var totalMs = 0L
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+            val key = "$pkg:${event.className ?: ""}"
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    openStarts[key] = event.timeStamp
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    val started = openStarts.remove(key) ?: openStarts.remove("$pkg:")
+                    if (started != null && event.timeStamp > started) {
+                        totalMs += (event.timeStamp - started).coerceAtMost(6 * 3_600_000L)
+                    }
+                }
+            }
+        }
+        for ((_, started) in openStarts) {
+            if (endMs > started) {
+                totalMs += (endMs - started).coerceAtMost(6 * 3_600_000L)
+            }
+        }
+        return totalMs
     }
 
     private fun getTodayUnlocks(): Int {
@@ -1505,15 +1627,18 @@ class MainActivity : FlutterActivity() {
 
         return try {
             val events = usageStatsManager.queryEvents(startTime, endTime)
-            var count = 0
+            var keyguardHiddenCount = 0
+            var screenInteractiveCount = 0
             val event = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
-                if (event.eventType == 18 || event.eventType == 15) {
-                    count++
+                if (event.eventType == 18) { // UsageEvents.Event.KEYGUARD_HIDDEN
+                    keyguardHiddenCount++
+                } else if (event.eventType == 15) { // UsageEvents.Event.SCREEN_INTERACTIVE
+                    screenInteractiveCount++
                 }
             }
-            (count / 2).coerceAtLeast(1)
+            if (keyguardHiddenCount > 0) keyguardHiddenCount else screenInteractiveCount
         } catch (_: Exception) {
             0
         }
@@ -1610,6 +1735,7 @@ class MainActivity : FlutterActivity() {
                         .putString(WallpaperHelper.KEY_WP_FOLDER_NAME, folderName)
                         .putString(WallpaperHelper.KEY_WP_SOURCE, "folder")
                         .apply()
+                    WallpaperHelper.scheduleAlarm(this)
 
                     bgExecutor.execute {
                         val count = WallpaperHelper.scanFolderImages(this, treeStr).size
@@ -1678,15 +1804,8 @@ class MainActivity : FlutterActivity() {
         runOnUiThread {
             NotificationActionReceiver.triggerHapticFeedback(this)
             if (shakeAction == "torch") {
-                val cameraManager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-                try {
-                    val cameraId = cameraManager.cameraIdList.firstOrNull()
-                    if (cameraId != null) {
-                        isTorchEnabled = !isTorchEnabled
-                        cameraManager.setTorchMode(cameraId, isTorchEnabled)
-                    }
-                } catch (_: Exception) {
-                }
+                OverlayController.setOverlayTorch(this)
+                isTorchEnabled = OverlayController.isTorchOn()
             } else if (shakeAction == "lock") {
                 ButtonAccessibilityService.instance?.lockScreen()
             }

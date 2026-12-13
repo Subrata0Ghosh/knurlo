@@ -1,8 +1,10 @@
 package com.technorchid.knurlo
 
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -24,6 +26,7 @@ object AppShieldConfig {
     const val KEY_BLOCKER_STRICT_NOW = "blocker_strict_now"
     const val KEY_BLOCKER_PACKAGES = "blocker_packages"
     const val KEY_BLOCKER_SCHEDULES = "blocker_schedules"
+    const val KEY_APP_DAILY_LIMITS_JSON = "blocker_app_daily_limits_json"
 
     const val KEY_WEB_BLOCKER_ENABLED = "website_blocker_enabled"
     const val KEY_WEB_BLOCKER_FOLLOW_SCHEDULE = "website_blocker_follow_schedule"
@@ -485,5 +488,90 @@ object AppShieldConfig {
             m > 0 -> "${m}m ${s}s"
             else -> "${s}s"
         }
+    }
+
+    // --- Per-App Daily Time Limits ---
+    fun getAppDailyLimits(context: Context): Map<String, Int> {
+        val raw = prefs(context).getString(KEY_APP_DAILY_LIMITS_JSON, null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val map = mutableMapOf<String, Int>()
+            for (key in obj.keys()) {
+                val mins = obj.optInt(key, 0)
+                if (key.isNotBlank() && mins > 0) {
+                    map[key] = mins.coerceIn(1, 1440)
+                }
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveAppDailyLimits(context: Context, requested: Map<String, Int>) {
+        val locked = isStrictLockActive(context)
+        val existing = if (locked) getAppDailyLimits(context) else emptyMap()
+        val merged = mutableMapOf<String, Int>()
+
+        for ((pkg, mins) in requested) {
+            if (pkg.isNotBlank() && mins > 0) {
+                merged[pkg] = mins.coerceIn(1, 1440)
+            }
+        }
+        if (locked) {
+            for ((pkg, prevMins) in existing) {
+                val reqMins = merged[pkg]
+                // Never remove or raise a limit while Strict Focus Lock is active.
+                merged[pkg] = if (reqMins != null) minOf(prevMins, reqMins) else prevMins
+            }
+        }
+
+        val obj = JSONObject()
+        for ((pkg, mins) in merged) {
+            obj.put(pkg, mins)
+        }
+        prefs(context).edit().putString(KEY_APP_DAILY_LIMITS_JSON, obj.toString()).apply()
+    }
+
+    fun getTodayPackageUsageMinutes(context: Context, packageName: String): Int {
+        if (packageName.isBlank()) return 0
+        return try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val start = cal.timeInMillis
+            val end = System.currentTimeMillis()
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
+            var totalMs = 0L
+            for (st in stats) {
+                if (st.packageName == packageName && st.lastTimeUsed >= start) {
+                    totalMs += st.totalTimeInForeground
+                }
+            }
+            (totalMs / 60_000L).toInt()
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    /**
+     * Returns (usedMinutes, limitMinutes) if [packageName] has exceeded its configured
+     * daily time budget today, or null if within budget / not limited.
+     */
+    fun checkExceededDailyAppLimit(context: Context, packageName: String): Pair<Int, Int>? {
+        if (packageName == context.packageName ||
+            SYSTEM_SAFE_PACKAGES.contains(packageName) ||
+            isPaymentApp(context, packageName)
+        ) {
+            return null
+        }
+        val limits = getAppDailyLimits(context)
+        val limitMins = limits[packageName] ?: return null
+        val usedMins = getTodayPackageUsageMinutes(context, packageName)
+        return if (usedMins >= limitMins) Pair(usedMins, limitMins) else null
     }
 }

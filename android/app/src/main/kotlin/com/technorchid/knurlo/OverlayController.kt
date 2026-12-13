@@ -74,7 +74,20 @@ object OverlayController {
     private var currentForegroundPkg: String = ""
     private var lastAppliedProfileKey: String = ""
     private var lastChargingNotifiedLevel = -1
+    private var lastLowBatteryNotified = false
+    private var lastOverheatNotified = false
     private var systemReceiversRegistered = false
+    private var torchCallbackRegistered = false
+    private var torchCameraId: String? = null
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (torchCameraId == null || torchCameraId == cameraId) {
+                torchCameraId = cameraId
+                isTorchOnOverlay = enabled
+            }
+        }
+    }
 
     private val systemEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -91,24 +104,56 @@ object OverlayController {
             }
             if (intent.action != Intent.ACTION_BATTERY_CHANGED) return
             val prefs = ctx.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
-            if (!prefs.getBoolean(FloatingOverlayService.KEY_CHARGING_ALERT_ENABLED, false)) return
-
-            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-            if (!isCharging) {
-                lastChargingNotifiedLevel = -1
-                return
-            }
-
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
             val pct = if (level >= 0 && scale > 0) (level * 100 / scale) else return
-            val target = prefs.getInt(FloatingOverlayService.KEY_CHARGING_ALERT_TARGET, 90).coerceIn(50, 100)
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                status == BatteryManager.BATTERY_STATUS_FULL
+            val tempC = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0
 
-            if (pct >= target && lastChargingNotifiedLevel != target) {
-                lastChargingNotifiedLevel = target
-                showChargingAlertNotification(ctx, pct)
+            if (prefs.getBoolean(FloatingOverlayService.KEY_CHARGING_ALERT_ENABLED, false)) {
+                if (!isCharging) {
+                    lastChargingNotifiedLevel = -1
+                } else {
+                    val target = prefs.getInt(FloatingOverlayService.KEY_CHARGING_ALERT_TARGET, 90).coerceIn(50, 100)
+                    if (pct >= target && lastChargingNotifiedLevel != target) {
+                        lastChargingNotifiedLevel = target
+                        showChargingAlertNotification(ctx, pct)
+                    }
+                }
+            }
+
+            if (prefs.getBoolean(FloatingOverlayService.KEY_BATTERY_LOW_ALERT_ENABLED, false)) {
+                if (!isCharging && pct in 1..15) {
+                    if (!lastLowBatteryNotified) {
+                        lastLowBatteryNotified = true
+                        showBatterySafetyNotification(
+                            ctx,
+                            id = 1005,
+                            title = "Knurlo • Low Battery ($pct%)",
+                            body = "Battery is at $pct%. Plug in charger or switch to Sleep/Power Save."
+                        )
+                    }
+                } else if (isCharging || pct > 20) {
+                    lastLowBatteryNotified = false
+                }
+            }
+
+            if (prefs.getBoolean(FloatingOverlayService.KEY_BATTERY_OVERHEAT_ALERT_ENABLED, false)) {
+                if (tempC >= 42.0) {
+                    if (!lastOverheatNotified) {
+                        lastOverheatNotified = true
+                        showBatterySafetyNotification(
+                            ctx,
+                            id = 1006,
+                            title = "Knurlo • High Battery Temp (${String.format("%.1f", tempC)}°C)",
+                            body = "Battery temperature reached ${String.format("%.1f", tempC)}°C. Consider pausing heavy tasks or fast charging."
+                        )
+                    }
+                } else if (tempC <= 38.0) {
+                    lastOverheatNotified = false
+                }
             }
         }
     }
@@ -139,9 +184,8 @@ object OverlayController {
     fun isOverlayActive(context: Context): Boolean {
         val prefs = context.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
         val serviceEnabled = prefs.getBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, false)
-        return floatingPillView != null ||
-            FloatingOverlayService.isServiceRunning ||
-            (serviceEnabled && ButtonAccessibilityService.isRunning())
+        val hasOverlayHost = ButtonAccessibilityService.isRunning() || Settings.canDrawOverlays(context)
+        return floatingPillView != null || (serviceEnabled && hasOverlayHost)
     }
 
     fun isPillViewAttached(): Boolean = floatingPillView != null
@@ -311,11 +355,31 @@ object OverlayController {
         }
     }
 
+    private val snoozeRestoreRunnable = Runnable {
+        appContext?.let { restoreOverlay(it) }
+    }
+
+    fun restoreFromSnooze(context: Context) {
+        val appCtx = context.applicationContext
+        handler.post {
+            appContext = appCtx
+            handler.removeCallbacks(snoozeRestoreRunnable)
+            isTemporarilyHidden = false
+            restoreOverlay(appCtx)
+            refreshOverlaysForCurrentState(appCtx, forceRebuild = true)
+        }
+    }
+
     fun toggleOverlay(context: Context) {
         val appCtx = context.applicationContext
         val prefs = appCtx.getSharedPreferences(FloatingOverlayService.PREFS_NAME, Context.MODE_PRIVATE)
         val currentState = prefs.getBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, false)
-        prefs.edit().putBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, !currentState).apply()
+        val next = !currentState
+        if (next) {
+            handler.removeCallbacks(snoozeRestoreRunnable)
+            isTemporarilyHidden = false
+        }
+        prefs.edit().putBoolean(FloatingOverlayService.KEY_SERVICE_ENABLED, next).apply()
         FloatingOverlayService.syncState(appCtx)
         refreshOverlaysForCurrentState(appCtx, forceRebuild = true)
     }
@@ -403,6 +467,8 @@ object OverlayController {
         } else {
             res.profile.extraDimOpacity.toFloat()
         }
+        val warmth = prefs.getFloat(FloatingOverlayService.KEY_EXTRA_DIM_WARMTH, 0.0f).coerceIn(0f, 1f)
+        val dimColor = blendDimFilterColor(warmth)
 
         val target = resolveOverlayTarget(appCtx)
         if (enabled && target != null) {
@@ -421,7 +487,7 @@ object OverlayController {
                     alpha = opacity.coerceIn(0.05f, 0.75f)
                 }
                 val view = View(appCtx).apply {
-                    setBackgroundColor(Color.BLACK)
+                    setBackgroundColor(dimColor)
                 }
                 try {
                     wm.addView(view, params)
@@ -431,6 +497,7 @@ object OverlayController {
                     ReliabilityEngine.recordOverlayError(appCtx, e.localizedMessage ?: "Extra Dim attach failed")
                 }
             } else {
+                dimOverlayView?.setBackgroundColor(dimColor)
                 val params = dimOverlayView?.layoutParams as? WindowManager.LayoutParams
                 if (params != null) {
                     params.alpha = opacity.coerceIn(0.05f, 0.75f)
@@ -443,6 +510,15 @@ object OverlayController {
         } else {
             removeDimOverlayView()
         }
+    }
+
+    private fun blendDimFilterColor(warmth: Float): Int {
+        val w = warmth.coerceIn(0f, 1f)
+        if (w <= 0.01f) return Color.BLACK
+        // Blend black dim filter toward warm amber blue-light filter (#C85A00)
+        val r = (200f * w).toInt().coerceIn(0, 255)
+        val g = (90f * w).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, 0)
     }
 
     private fun updateKeepAwakeOverlay(context: Context, resolution: EffectiveProfileResolution? = null) {
@@ -504,25 +580,46 @@ object OverlayController {
     }
 
     private fun ensureBatteryReceiverRegistered(context: Context) {
-        if (systemReceiversRegistered) return
-        try {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_BATTERY_CHANGED)
-                addAction(Intent.ACTION_SCREEN_OFF)
+        if (!systemReceiversRegistered) {
+            try {
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_BATTERY_CHANGED)
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                }
+                context.registerReceiver(systemEventReceiver, filter)
+                systemReceiversRegistered = true
+            } catch (_: Exception) {
             }
-            context.registerReceiver(systemEventReceiver, filter)
-            systemReceiversRegistered = true
-        } catch (_: Exception) {
+        }
+        if (!torchCallbackRegistered) {
+            try {
+                val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                torchCameraId = cm.cameraIdList.firstOrNull { id ->
+                    cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                } ?: cm.cameraIdList.firstOrNull()
+                cm.registerTorchCallback(torchCallback, handler)
+                torchCallbackRegistered = true
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun unregisterBatteryReceiver(context: Context) {
-        if (!systemReceiversRegistered) return
-        try {
-            context.unregisterReceiver(systemEventReceiver)
-        } catch (_: Exception) {
+        if (systemReceiversRegistered) {
+            try {
+                context.unregisterReceiver(systemEventReceiver)
+            } catch (_: Exception) {
+            }
+            systemReceiversRegistered = false
         }
-        systemReceiversRegistered = false
+        if (torchCallbackRegistered) {
+            try {
+                val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+                cm.unregisterTorchCallback(torchCallback)
+            } catch (_: Exception) {
+            }
+            torchCallbackRegistered = false
+        }
     }
 
     private fun hideOverlayTemporarily(context: Context) {
@@ -1232,13 +1329,54 @@ object OverlayController {
                 collapseActionPanel(context)
                 pauseForPayment(context, 5)
             }
+            "nav_back" -> createActionButton(
+                context, android.R.drawable.ic_media_rew, "Back",
+                Color.parseColor("#F0ECE1"), Color.parseColor("#252822")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.performBack()
+            }
+            "nav_home" -> createActionButton(
+                context, android.R.drawable.ic_menu_myplaces, "Home",
+                Color.parseColor("#57B882"), Color.parseColor("#1D2721")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.goHome()
+            }
+            "nav_recents" -> createActionButton(
+                context, android.R.drawable.ic_menu_agenda, "Recents",
+                Color.parseColor("#5E86D6"), Color.parseColor("#1D232E")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.openRecents()
+            }
+            "notif_shade" -> createActionButton(
+                context, android.R.drawable.ic_menu_sort_by_size, "Alerts",
+                Color.parseColor("#E3A857"), Color.parseColor("#27241D")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.openNotifications()
+            }
+            "quick_settings" -> createActionButton(
+                context, android.R.drawable.ic_menu_manage, "Quick Set",
+                Color.parseColor("#C792F5"), Color.parseColor("#2B2135")
+            ) {
+                collapseActionPanel(context)
+                NotificationActionReceiver.triggerHapticFeedback(context)
+                ButtonAccessibilityService.instance?.openQuickSettings()
+            }
             else -> createActionButton(
                 context, android.R.drawable.ic_lock_power_off, "Hide 30m",
                 Color.parseColor("#B5AEA1"), Color.parseColor("#252822")
             ) {
                 collapseActionPanel(context)
                 hideOverlayTemporarily(context)
-                handler.postDelayed({ restoreOverlay(context) }, 30 * 60 * 1000L)
+                handler.removeCallbacks(snoozeRestoreRunnable)
+                handler.postDelayed(snoozeRestoreRunnable, 30 * 60 * 1000L)
             }
         }
     }
@@ -1324,42 +1462,59 @@ object OverlayController {
     }
 
     private fun showChargingAlertNotification(context: Context, levelPct: Int) {
+        showBatterySafetyNotification(
+            context,
+            id = 1003,
+            title = "Knurlo • Battery at $levelPct%",
+            body = "Your charging target ($levelPct%) has been reached."
+        )
+    }
+
+    private fun showBatterySafetyNotification(context: Context, id: Int, title: String, body: String) {
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val chId = "modemint_charging_alerts"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val channel = NotificationChannel(
                     chId,
-                    "Charging Alerts",
+                    "Battery & Charging Alerts",
                     NotificationManager.IMPORTANCE_DEFAULT
                 )
                 nm.createNotificationChannel(channel)
             }
             val notif = NotificationCompat.Builder(context, chId)
                 .setSmallIcon(R.drawable.ic_stat_button)
-                .setContentTitle("Knurlo • Battery at $levelPct%")
-                .setContentText("Your charging target ($levelPct%) has been reached.")
+                .setContentTitle(title)
+                .setContentText(body)
                 .setAutoCancel(true)
                 .build()
-            nm.notify(1003, notif)
+            nm.notify(id, notif)
         } catch (_: Exception) {
         }
     }
 
     private fun getScreenWidth(context: Context, wm: WindowManager?): Int {
         val manager = wm ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        manager.defaultDisplay.getMetrics(metrics)
-        return metrics.widthPixels
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            manager.currentWindowMetrics.bounds.width()
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            manager.defaultDisplay.getMetrics(metrics)
+            metrics.widthPixels
+        }
     }
 
     private fun getScreenHeight(context: Context, wm: WindowManager?): Int {
         val manager = wm ?: (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        manager.defaultDisplay.getMetrics(metrics)
-        return metrics.heightPixels
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            manager.currentWindowMetrics.bounds.height()
+        } else {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            manager.defaultDisplay.getMetrics(metrics)
+            metrics.heightPixels
+        }
     }
 
     private fun dpToPx(context: Context, dp: Int): Int {

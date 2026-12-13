@@ -327,4 +327,25 @@ object WallpaperHelper {
             ).apply()
         }
     }
+
+    fun updateNextScheduledTimestamp(context: Context) {
+        val prefs = AppShieldConfig.prefs(context)
+        if (!prefs.getBoolean(KEY_WP_ENABLED, false)) {
+            prefs.edit().putLong(ReliabilityEngine.KEY_WP_NEXT_SCHEDULED_MS, 0L).apply()
+            return
+        }
+        val mode = prefs.getString(KEY_WP_MODE, "shuffle") ?: "shuffle"
+        val nextMs = if (mode == "day_wise") {
+            Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_YEAR, 1)
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 5)
+                set(Calendar.SECOND, 0)
+            }.timeInMillis
+        } else {
+            val intervalMins = prefs.getInt(KEY_WP_INTERVAL_MINS, 60).coerceAtLeast(15)
+            System.currentTimeMillis() + intervalMins * 60_000L
+        }
+        prefs.edit().putLong(ReliabilityEngine.KEY_WP_NEXT_SCHEDULED_MS, nextMs).apply()
+    }
 }

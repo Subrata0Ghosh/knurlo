@@ -86,9 +86,12 @@
                 <action android:name="com.minimal.buttonassistant.ACTION_VOL_MUTE" />
                 <action android:name="com.minimal.buttonassistant.ACTION_LOCK" />
                 <action android:name="com.minimal.buttonassistant.ACTION_POWER_MENU" />
+                <action android:name="com.minimal.buttonassistant.ACTION_SCREENSHOT" />
                 <action android:name="com.minimal.buttonassistant.ACTION_TOGGLE_OVERLAY" />
                 <action android:name="com.minimal.buttonassistant.ACTION_PAUSE_FOR_PAYMENT" />
                 <action android:name="com.minimal.buttonassistant.ACTION_RESUME_FROM_PAYMENT" />
+                <action android:name="com.minimal.buttonassistant.ACTION_FOCUS_PAUSE" />
+                <action android:name="com.minimal.buttonassistant.ACTION_FOCUS_STOP" />
             </intent-filter>
         </receiver>
 

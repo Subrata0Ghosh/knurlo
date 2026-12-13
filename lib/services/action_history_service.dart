@@ -240,9 +240,10 @@ class ActionHistoryService {
   static const String _keyRetentionDays = 'modemint_history_retention_days';
   static const int maxHistoryEntries = 200;
   static const int maxSnapshots = 40;
+  static int _idSeq = 0;
 
   static String _newId() =>
-      '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}';
+      '${DateTime.now().millisecondsSinceEpoch}_${DateTime.now().microsecond}_${_idSeq++}';
 
   static Future<int> getRetentionDays() async {
     final prefs = await SharedPreferences.getInstance();

@@ -9,7 +9,7 @@ class AppBranding {
   static const String appName = 'Knurlo';
   static const String tagline = 'Pocket Utility Studio';
   static const String designSystemName = 'Knurlo Studio Instrument';
-  static const String version = '1.0.0';
+  static const String version = '1.0.2';
 
   static const String shortDescription =
       'A tactile pocket utility studio combining virtual hardware keys, '

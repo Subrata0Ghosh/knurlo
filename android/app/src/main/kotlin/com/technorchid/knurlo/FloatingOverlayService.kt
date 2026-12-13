@@ -40,6 +40,7 @@ class FloatingOverlayService : Service() {
         const val KEY_SWIPE_VOLUME = "swipe_volume"
         const val KEY_EXTRA_DIM_ENABLED = "extra_dim_enabled"
         const val KEY_EXTRA_DIM_OPACITY = "extra_dim_opacity"
+        const val KEY_EXTRA_DIM_WARMTH = "extra_dim_warmth"
         const val KEY_PAD_SHOW_LOCK = "pad_show_lock"
         const val KEY_PAD_SHOW_POWER = "pad_show_power"
         const val KEY_PAD_SHOW_VOLUME = "pad_show_volume"
@@ -48,6 +49,8 @@ class FloatingOverlayService : Service() {
         const val KEY_PAD_SHOW_HIDE = "pad_show_hide"
         const val KEY_CHARGING_ALERT_ENABLED = "charging_alert_enabled"
         const val KEY_CHARGING_ALERT_TARGET = "charging_alert_target"
+        const val KEY_BATTERY_LOW_ALERT_ENABLED = "battery_low_alert_enabled"
+        const val KEY_BATTERY_OVERHEAT_ALERT_ENABLED = "battery_overheat_alert_enabled"
 
         @Volatile
         var isServiceRunning = false
@@ -62,7 +65,9 @@ class FloatingOverlayService : Service() {
             val notifEnabled = prefs.getBoolean(KEY_NOTIFICATION_ENABLED, true)
             val serviceEnabled = prefs.getBoolean(KEY_SERVICE_ENABLED, false)
             val extraDimEnabled = prefs.getBoolean(KEY_EXTRA_DIM_ENABLED, false)
-            val chargingAlertEnabled = prefs.getBoolean(KEY_CHARGING_ALERT_ENABLED, false)
+            val chargingAlertEnabled = prefs.getBoolean(KEY_CHARGING_ALERT_ENABLED, false) ||
+                prefs.getBoolean(KEY_BATTERY_LOW_ALERT_ENABLED, false) ||
+                prefs.getBoolean(KEY_BATTERY_OVERHEAT_ALERT_ENABLED, false)
             val a11yRunning = ButtonAccessibilityService.isRunning()
 
             val needNotifService = notifEnabled && (serviceEnabled || a11yRunning || extraDimEnabled || chargingAlertEnabled)

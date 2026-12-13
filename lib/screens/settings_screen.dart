@@ -98,15 +98,25 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       final appProfiles = await NativeBridge.getAppProfilesConfig();
       final retentionDays = await ActionHistoryService.getRetentionDays();
       final focusSection = await FocusStatsService.exportBackupSection();
+      final appDailyLimits = await NativeBridge.getAppDailyLimits();
+      final batteryAlerts = await NativeBridge.getBatteryAlertsConfig();
+      final extraDim = await NativeBridge.getExtraDimSettings();
+      final pinnedBench = await SmartModeController.getPinnedBenchTools();
+      final overlaySettings = AppSettings();
+      await overlaySettings.load();
 
       final backup = {
         'app': AppBranding.appName,
-        'version': 4,
+        'version': 5,
         'exportedAt': DateTime.now().toIso8601String(),
         'theme': widget.themeController.mode.name,
         'favoriteActions': favorites,
+        'pinnedBenchTools': pinnedBench,
         'customMode': customMode,
         'appProfiles': appProfiles,
+        'appDailyLimits': appDailyLimits,
+        'batteryAlerts': batteryAlerts,
+        'extraDim': extraDim,
         'focus': focusSection,
         'historyRetentionDays': retentionDays,
         'chargingAlert': {'enabled': _chargingAlertEnabled, 'targetLevel': _chargingTargetLevel},
@@ -116,14 +126,29 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         'websites': websites,
         'payment': payment,
         'wallpaperSettings': {
+          'enabled': wp['enabled'] == true,
           'mode': wp['mode'],
           'source': wp['source'],
           'target': wp['target'],
           'intervalMinutes': wp['intervalMinutes'],
           'shuffleRandom': wp['shuffleRandom'],
         },
-        'pillPosition': prefs.getString('pill_position') ?? 'right_edge',
-        'pillSize': prefs.getString('pill_size') ?? 'medium',
+        'overlaySettings': {
+          'hideInLandscape': overlaySettings.hideInLandscape,
+          'autoDockIdle': overlaySettings.autoDockIdle,
+          'dockOpacity': overlaySettings.dockOpacity,
+          'activeOpacity': overlaySettings.activeOpacity,
+          'pillSize': overlaySettings.pillSize,
+          'pillPosition': overlaySettings.pillPosition,
+          'navBottomMarginDp': overlaySettings.navBottomMarginDp,
+          'edgeYPercent': overlaySettings.edgeYPercent,
+          'doubleTapLock': overlaySettings.doubleTapLock,
+          'swipeVolume': overlaySettings.swipeVolume,
+          'hapticFeedback': overlaySettings.hapticFeedback,
+          'persistentNotification': overlaySettings.persistentNotification,
+        },
+        'pillPosition': prefs.getString('pill_position') ?? overlaySettings.pillPosition,
+        'pillSize': prefs.getString('pill_size') ?? overlaySettings.pillSize,
       };
 
       final ok = await NativeBridge.exportBackupJson(const JsonEncoder.withIndent('  ').convert(backup));
@@ -228,9 +253,73 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
       final settings = AppSettings();
       await settings.load();
+      if (data['overlaySettings'] is Map) {
+        final ov = data['overlaySettings'] as Map;
+        if (ov['hideInLandscape'] is bool) settings.hideInLandscape = ov['hideInLandscape'] == true;
+        if (ov['autoDockIdle'] is bool) settings.autoDockIdle = ov['autoDockIdle'] == true;
+        if (ov['dockOpacity'] is num) settings.dockOpacity = (ov['dockOpacity'] as num).toDouble();
+        if (ov['activeOpacity'] is num) settings.activeOpacity = (ov['activeOpacity'] as num).toDouble();
+        if (ov['pillSize'] is String) settings.pillSize = ov['pillSize'] as String;
+        if (ov['pillPosition'] is String) settings.pillPosition = ov['pillPosition'] as String;
+        if (ov['navBottomMarginDp'] is num) settings.navBottomMarginDp = (ov['navBottomMarginDp'] as num).toInt();
+        if (ov['edgeYPercent'] is num) settings.edgeYPercent = (ov['edgeYPercent'] as num).toDouble();
+        if (ov['doubleTapLock'] is bool) settings.doubleTapLock = ov['doubleTapLock'] == true;
+        if (ov['swipeVolume'] is bool) settings.swipeVolume = ov['swipeVolume'] == true;
+        if (ov['hapticFeedback'] is bool) settings.hapticFeedback = ov['hapticFeedback'] == true;
+        if (ov['persistentNotification'] is bool) {
+          settings.persistentNotification = ov['persistentNotification'] == true;
+          await NativeBridge.setQuickNotificationEnabled(settings.persistentNotification);
+        }
+      }
       if (data['pillPosition'] is String) settings.pillPosition = data['pillPosition'] as String;
       if (data['pillSize'] is String) settings.pillSize = data['pillSize'] as String;
       await settings.saveAndSync();
+
+      if (data['theme'] is String) {
+        final tMode = switch (data['theme']) {
+          'dark' => ThemeMode.dark,
+          'system' => ThemeMode.system,
+          _ => ThemeMode.light,
+        };
+        await widget.themeController.setMode(tMode);
+      }
+      if (data['pinnedBenchTools'] is List) {
+        await SmartModeController.savePinnedBenchTools(
+          List<String>.from(data['pinnedBenchTools'] as List),
+        );
+      }
+      if (data['wallpaperSettings'] is Map) {
+        final ws = data['wallpaperSettings'] as Map;
+        await NativeBridge.saveWallpaperConfig(
+          enabled: ws['enabled'] == true,
+          mode: (ws['mode'] as String?) ?? 'shuffle',
+          source: (ws['source'] as String?) ?? 'gallery',
+          target: (ws['target'] as String?) ?? 'both',
+          intervalMinutes: (ws['intervalMinutes'] as num?)?.toInt() ?? 60,
+          shuffleRandom: ws['shuffleRandom'] != false,
+        );
+      }
+      if (data['appDailyLimits'] is Map) {
+        final rawLimits = (data['appDailyLimits'] as Map).map(
+          (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+        );
+        await NativeBridge.saveAppDailyLimits(rawLimits);
+      }
+      if (data['batteryAlerts'] is Map) {
+        final ba = data['batteryAlerts'] as Map;
+        await NativeBridge.saveBatteryAlertsConfig(
+          lowBatteryEnabled: ba['lowBatteryEnabled'] == true,
+          overheatEnabled: ba['overheatEnabled'] == true,
+        );
+      }
+      if (data['extraDim'] is Map) {
+        final ed = data['extraDim'] as Map;
+        await NativeBridge.setExtraDim(
+          enable: ed['enabled'] == true,
+          opacity: (ed['opacity'] as num?)?.toDouble() ?? 0.35,
+          warmth: (ed['warmth'] as num?)?.toDouble() ?? 0.0,
+        );
+      }
 
       if (data['appProfiles'] is Map) {
         final ap = data['appProfiles'] as Map;

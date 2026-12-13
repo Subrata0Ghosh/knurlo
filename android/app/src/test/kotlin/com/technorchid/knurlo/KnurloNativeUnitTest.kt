@@ -194,4 +194,13 @@ class KnurloNativeUnitTest {
         assertEquals("", AppShieldConfig.normalizeWebsiteRule("invalid space domain.com"))
         assertEquals("", AppShieldConfig.normalizeWebsiteRule("localhost"))
     }
+
+    @Test
+    fun contextProfileCatalog_includesNavigationAndShadeActions() {
+        assertTrue(ContextProfileConfig.ALL_ACTION_IDS.contains("nav_back"))
+        assertTrue(ContextProfileConfig.ALL_ACTION_IDS.contains("nav_home"))
+        assertTrue(ContextProfileConfig.ALL_ACTION_IDS.contains("nav_recents"))
+        assertTrue(ContextProfileConfig.ALL_ACTION_IDS.contains("notif_shade"))
+        assertTrue(ContextProfileConfig.ALL_ACTION_IDS.contains("quick_settings"))
+    }
 }

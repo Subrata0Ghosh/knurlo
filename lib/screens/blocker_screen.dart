@@ -55,6 +55,10 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
   int _selectedLockMinutes = 60;
   Timer? _lockCountdownTimer;
 
+  // Per-App Daily Time Budgets
+  Map<String, int> _appDailyLimits = {};
+  Map<String, int> _appTodayUsage = {};
+
   static const List<String> _suggestedSites = [
     'instagram.com',
     'x.com',
@@ -101,6 +105,7 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
     final blocker = await NativeBridge.getAppBlockerConfig();
     final website = await NativeBridge.getWebsiteBlockerConfig();
     final strictLock = await NativeBridge.getStrictLockConfig();
+    final dailyLimits = await NativeBridge.getAppDailyLimits();
     final installed = await NativeBridge.getInstalledApps(includeIcons: false);
 
     final byPkg = <String, Map<String, dynamic>>{};
@@ -112,8 +117,9 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
     }
 
     final blockedList = List<String>.from((blocker['blockedPackages'] as List?) ?? []);
-    if (blockedList.isNotEmpty) {
-      final missing = blockedList.where((p) => !_iconCache.containsKey(p)).toList();
+    final needIcons = {...blockedList, ...dailyLimits.keys}.toList();
+    if (needIcons.isNotEmpty) {
+      final missing = needIcons.where((p) => !_iconCache.containsKey(p)).toList();
       if (missing.isNotEmpty) {
         final icons = await NativeBridge.getAppIcons(missing);
         for (final e in icons.entries) {
@@ -122,6 +128,10 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           } catch (_) {}
         }
       }
+    }
+    final usageMap = <String, int>{};
+    for (final pkg in dailyLimits.keys) {
+      usageMap[pkg] = await NativeBridge.getTodayPackageUsageMinutes(pkg);
     }
 
     final rawSchedules = (blocker['schedules'] as List?) ?? [];
@@ -160,6 +170,8 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
         _strictLockActive = (strictLock['isActive'] as bool?) ?? false;
         _strictRemainingSeconds = (strictLock['remainingSeconds'] as int?) ?? 0;
         _deviceAdminActive = (strictLock['deviceAdminActive'] as bool?) ?? false;
+        _appDailyLimits = dailyLimits;
+        _appTodayUsage = usageMap;
         _installedByPkg = byPkg;
         _isLoading = false;
       });
@@ -383,6 +395,10 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
           StudioSectionLabel(index: '04', title: 'App Schedules', accentColor: c.sage),
           const SizedBox(height: 8),
           _buildAppBlockerCard(),
+          const SizedBox(height: 20),
+          StudioSectionLabel(index: '05', title: 'Daily App Budgets', accentColor: c.ochre),
+          const SizedBox(height: 8),
+          _buildDailyAppLimitsCard(),
         ],
       ),
     );
@@ -1461,6 +1477,185 @@ class _BlockerScreenState extends State<BlockerScreen> with WidgetsBindingObserv
         ],
       ),
     );
+  }
+
+  Widget _buildDailyAppLimitsCard() {
+    final c = AppTheme.of(context);
+    final entries = _appDailyLimits.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+
+    return StudioSheet(
+      borderColor: entries.isNotEmpty ? c.ochre.withValues(alpha: 0.45) : c.rule,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: c.ochre.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: c.ochre.withValues(alpha: 0.35)),
+                ),
+                child: Icon(Icons.hourglass_bottom_rounded, color: c.ochre, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Daily App Time Limits', style: AppTheme.editorialDisplay(context, size: 17.5)),
+                    Text(
+                      'Cap daily screen time per app without blocking it completely',
+                      style: TextStyle(fontSize: 12, color: c.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: c.ochre,
+                  side: BorderSide(color: c.ochre),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Add', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                onPressed: _pickAndLimitApp,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (entries.isEmpty)
+            const EmptyState(
+              icon: Icons.timelapse_outlined,
+              title: 'No Daily App Budgets',
+              message: 'Tap Add to assign a daily minute allowance (e.g. 30m/day for Instagram or YouTube).',
+            )
+          else
+            ...entries.map((entry) {
+              final pkg = entry.key;
+              final limitMins = entry.value;
+              final usedMins = _appTodayUsage[pkg] ?? 0;
+              final info = _installedByPkg[pkg];
+              final label = (info?['appName'] as String?) ?? pkg.split('.').last;
+              final exceeded = usedMins >= limitMins;
+              final bytes = _iconCache[pkg];
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: c.well,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: exceeded ? c.crimson.withValues(alpha: 0.45) : c.rule),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: bytes != null
+                          ? Image.memory(bytes, width: 28, height: 28, fit: BoxFit.cover)
+                          : Icon(Icons.apps_rounded, size: 22, color: c.textSecondary),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: c.ink)),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Used ${usedMins}m / ${limitMins}m today',
+                            style: AppTheme.monoReadout(
+                              context,
+                              size: 11.5,
+                              color: exceeded ? c.crimson : c.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(Icons.close_rounded, size: 18, color: c.textMuted),
+                      onPressed: () async {
+                        if (_strictLockActive) {
+                          _showLockedNotice();
+                          return;
+                        }
+                        final next = Map<String, int>.from(_appDailyLimits)..remove(pkg);
+                        final saved = await NativeBridge.saveAppDailyLimits(next);
+                        if (mounted) setState(() => _appDailyLimits = saved);
+                      },
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickAndLimitApp() async {
+    final picked = await AppPickerSheet.show(
+      context,
+      title: 'Select Apps for Daily Limit',
+      subtitle: 'Pick apps to assign a daily minute allowance',
+      initialSelected: _appDailyLimits.keys.toSet(),
+      defaultFilter: 'social',
+    );
+    if (picked == null || !mounted) return;
+    int selectedMins = 30;
+    final c = AppTheme.of(context);
+    final confirmed = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          backgroundColor: c.surface,
+          title: const Text('Daily Allowance'),
+          content: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [15, 30, 45, 60, 90, 120].map((m) {
+              return ChoiceChip(
+                label: Text('${m}m'),
+                selected: selectedMins == m,
+                onSelected: (_) => setModal(() => selectedMins = m),
+              );
+            }).toList(),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, selectedMins),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == null) return;
+    final next = Map<String, int>.from(_appDailyLimits);
+    for (final pkg in picked) {
+      next.putIfAbsent(pkg, () => confirmed);
+      if (!_appDailyLimits.containsKey(pkg)) {
+        next[pkg] = confirmed;
+      }
+    }
+    if (!_strictLockActive) {
+      next.removeWhere((k, _) => !picked.contains(k));
+    }
+    final saved = await NativeBridge.saveAppDailyLimits(next);
+    await ActionHistoryService.recordEvent(
+      actionName: 'Daily App Budgets Updated',
+      category: HistoryCategory.blocker,
+      triggerSource: TriggerSource.manual,
+      relatedRule: '${saved.length} app(s)',
+      details: 'Default cap ${confirmed}m/day',
+    );
+    await _loadAll();
   }
 
   Future<void> _pickBlockedApps() async {
